@@ -1,0 +1,6 @@
+{
+  "appId": "dev.workingtitle.chess",
+  "appName": "Working Title",
+  "webDir": "dist",
+  "android": { "allowMixedContent": true }
+}

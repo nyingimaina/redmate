@@ -11,11 +11,14 @@
     "server": "tsx server/index.ts"
   },
   "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
     "chess.js": "^1.4.0",
     "pixi.js": "^8.24.0",
     "ws": "^8.23.4"
   },
   "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "tsx": "^4.23.16",
