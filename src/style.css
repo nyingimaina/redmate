@@ -65,8 +65,8 @@ input#room { background: #231216; color: inherit; border: 1px solid #5a2830; pad
 #bar { width: 100%; display: flex; align-items: center; gap: 10px; padding: 2px 2px 6px; flex: none; }
 #bar h1 { margin: 0; margin-right: auto; font: 900 clamp(16px, 3.4vw, 24px) Impact, 'Arial Black', sans-serif; letter-spacing: 3px; color: #c4121f; text-shadow: 0 0 12px #6a0a12; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #bar button { padding: 4px 10px; }
-#gear { font-size: 20px; line-height: 1; padding: 3px 9px; background: #231216; border-color: #5a2830; }
-#gear[aria-expanded=true] { background: #7a0f1a; }
+#movesbtn, #gear { font-size: 20px; line-height: 1; padding: 3px 9px; background: #231216; border-color: #5a2830; }
+#movesbtn[aria-expanded=true], #gear[aria-expanded=true] { background: #7a0f1a; }
 .bc-gamehost { flex: 1; min-height: 0; width: 100%; display: flex; justify-content: center; align-items: flex-start; }
 /* Square board: as wide as the space allows, never taller than it (status line + bar reserved). */
 #game { width: min(100%, calc(100dvh - 96px)); }
@@ -80,4 +80,5 @@ input#room { background: #231216; color: inherit; border: 1px solid #5a2830; pad
 #settings label.chk { justify-content: flex-start; }
 #settings select, #settings input#room { min-width: 150px; }
 #settings .hint { margin: 0; }
-#moves { margin: 0; padding-left: 28px; font-family: ui-monospace, monospace; font-size: 14px; columns: 2; max-height: 40vh; overflow: auto; }
+#movelist { padding: 4px 2px 16px; }
+#moves { margin: 0; padding-left: 28px; font-family: ui-monospace, monospace; font-size: 14px; columns: 2; }

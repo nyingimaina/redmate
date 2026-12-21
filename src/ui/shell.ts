@@ -15,25 +15,39 @@ function Host({ node, className }: { node: HTMLElement; className?: string }) {
     const host = ref.current
     if (!host) return
     host.appendChild(node)
-    return () => { if (node.parentNode === host) host.removeChild(node) }
+    // Park the node back in the hidden stage rather than detaching it: game code looks elements up by id.
+    return () => { if (node.parentNode === host) document.getElementById('stage')?.appendChild(node) }
   }, [node])
   return createElement('div', { ref, className })
 }
 
-function Shell({ bar, game, settings }: { bar: HTMLElement; game: HTMLElement; settings: HTMLElement }) {
-  const [open, setOpen] = useState(false)
+type Which = 'settings' | 'moves'
+
+function Shell({ bar, game, settings, moves }: { bar: HTMLElement; game: HTMLElement; settings: HTMLElement; moves: HTMLElement }) {
+  // One pane, two faces: opening the other button swaps the content, the same button closes it.
+  const [which, setWhich] = useState<Which | null>(null)
+  const [last, setLast] = useState<Which>('settings')
+  const toggle = (w: Which) => setWhich(cur => { if (cur !== w) setLast(w); return cur === w ? null : w })
+  const open = which !== null
   useEffect(() => {
     const gear = document.getElementById('gear')!
-    const toggle = () => setOpen(o => !o)
+    const mv = document.getElementById('movesbtn')!
+    const onGear = () => toggle('settings')
+    const onMoves = () => toggle('moves')
     // On a phone the pane covers the board, so starting a game should get it out of the way.
-    const newGame = () => { if (window.innerWidth < MOBILE_PX) setOpen(false) }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    gear.addEventListener('click', toggle)
+    const newGame = () => { if (window.innerWidth < MOBILE_PX) setWhich(null) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setWhich(null) }
+    gear.addEventListener('click', onGear)
+    mv.addEventListener('click', onMoves)
     document.getElementById('new')!.addEventListener('click', newGame)
     window.addEventListener('keydown', esc)
-    return () => { gear.removeEventListener('click', toggle); window.removeEventListener('keydown', esc) }
+    return () => { gear.removeEventListener('click', onGear); mv.removeEventListener('click', onMoves); window.removeEventListener('keydown', esc) }
   }, [])
-  useEffect(() => { document.getElementById('gear')!.setAttribute('aria-expanded', String(open)) }, [open])
+  useEffect(() => {
+    document.getElementById('gear')!.setAttribute('aria-expanded', String(which === 'settings'))
+    document.getElementById('movesbtn')!.setAttribute('aria-expanded', String(which === 'moves'))
+  }, [which])
+  const shown = which ?? last // keep the old face while the pane slides out
   return createElement(
     ZestLayoutThemeProvider, { theme: 'dark' },
     createElement(
@@ -44,7 +58,7 @@ function Shell({ bar, game, settings }: { bar: HTMLElement; game: HTMLElement; s
         enableDesktopOverlay: false, // never dim the board
         enableBounceAnimation: false,
         className: 'bc-layout',
-        sidePane: { visible: open, title: 'Settings', keepMounted: true, onClose: () => setOpen(false), content: createElement(Host, { node: settings }) },
+        sidePane: { visible: open, title: shown === 'moves' ? 'Moves' : 'Settings', keepMounted: true, onClose: () => setWhich(null), content: createElement(Host, { node: shown === 'moves' ? moves : settings }) },
       },
       createElement('div', { className: 'bc-frame' },
         createElement(Host, { node: bar }),
@@ -56,5 +70,5 @@ function Shell({ bar, game, settings }: { bar: HTMLElement; game: HTMLElement; s
 export function mountShell() {
   const g = (id: string) => document.getElementById(id) as HTMLElement
   const root = createRoot(g('app'))
-  flushSync(() => root.render(createElement(Shell, { bar: g('bar'), game: g('game'), settings: g('settings') })))
+  flushSync(() => root.render(createElement(Shell, { bar: g('bar'), game: g('game'), settings: g('settings'), moves: g('movelist') })))
 }

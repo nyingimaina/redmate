@@ -12,6 +12,7 @@
     <div id="bar">
       <h1 id="title">%GAME_NAME%</h1>
       <button id="new" title="Start a new game">New game</button>
+      <button id="movesbtn" aria-label="Moves" title="Move list" aria-expanded="false">&#9776;</button>
       <button id="gear" aria-label="Settings" title="Settings" aria-expanded="false">&#9881;</button>
     </div>
     <div id="game"></div>
@@ -50,11 +51,10 @@
         <label class="chk" title="Sound effects"><input type="checkbox" id="sound" checked /> Sound effects <input type="range" id="vol" min="0" max="100" value="70" aria-label="Volume" /></label>
         <label class="chk" title="Adaptive soundtrack: builds as the game nears checkmate"><input type="checkbox" id="music" checked /> Music <input type="range" id="mvol" min="0" max="100" value="45" aria-label="Music volume" /></label>
       </section>
-      <section>
-        <h2>Moves</h2>
-        <ol id="moves"></ol>
-        <p class="hint">Click or press Space to skip an animation.</p>
-      </section>
+    </div>
+    <div id="movelist">
+      <ol id="moves"></ol>
+      <p class="hint">Click or press Space to skip an animation.</p>
     </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
