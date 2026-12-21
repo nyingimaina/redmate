@@ -1,4 +1,5 @@
 import './style.css'
+import { mountShell } from './ui/shell'
 import { GAME_NAME } from './config'
 import { Game } from './core/game'
 import type { Seat } from './core/game'
@@ -16,6 +17,7 @@ import type { GoreLevel, StyledPresenter, WeaponPack } from './presenters/types'
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
 document.title = GAME_NAME
+mountShell() // moves the bar, board and settings form into the zest layout (ids and nodes are preserved)
 $('title').textContent = GAME_NAME
 
 // One shared search worker for all games; warm it so the first real move is not a cold start.

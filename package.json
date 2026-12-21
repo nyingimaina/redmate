@@ -14,12 +14,17 @@
     "@capacitor/android": "^7.6.11",
     "@capacitor/core": "^7.6.11",
     "chess.js": "^1.4.0",
+    "jattac.libs.web.zest-responsive-layout": "^2.8.0",
     "pixi.js": "^8.24.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "ws": "^8.23.4"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.6.11",
     "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
