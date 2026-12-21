@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>%GAME_NAME%</title>
+</head>
+<body>
+  <header>
+    <h1 id="title">%GAME_NAME%</h1>
+    <div class="controls">
+      <label>Mode
+        <select id="mode">
+          <option value="ai-w">vs AI (you: White)</option>
+          <option value="ai-b">vs AI (you: Black)</option>
+          <option value="hot">Hot-seat (2 players)</option>
+          <option value="online">Online (room code)</option>
+        </select>
+      </label>
+      <label>AI
+        <select id="depth"><option value="1">Easy</option><option value="2" selected>Normal</option><option value="3">Hard (slow)</option></select>
+      </label>
+      <label>Renderer
+        <select id="renderer"><option value="dom">DOM</option><option value="pixi">Pixi (2D tokens)</option><option value="rig">Pixi (characters, prototype)</option></select>
+      </label>
+      <label>Gore
+        <select id="gore"><option value="full">Full</option><option value="cartoon">Cartoon</option><option value="off">Off</option></select>
+      </label>
+      <label id="roomlbl" hidden>Room <input id="room" size="8" maxlength="32" placeholder="auto" /></label>
+      <span id="net"></span>
+      <label>Weapons
+        <select id="pack"><option value="real">Historical</option><option value="scifi">Sci-fi</option></select>
+      </label>
+      <label class="chk"><input type="checkbox" id="skipall" /> Always skip</label>
+      <label class="chk" title="Sound effects"><input type="checkbox" id="sound" checked /> Sound <input type="range" id="vol" min="0" max="100" value="70" aria-label="Volume" /></label>
+      <label class="chk" title="Adaptive soundtrack: builds as the game nears checkmate"><input type="checkbox" id="music" checked /> Music <input type="range" id="mvol" min="0" max="100" value="45" aria-label="Music volume" /></label>
+      <button id="new">New game</button>
+    </div>
+  </header>
+  <main>
+    <div id="game"></div>
+    <aside><h2>Moves</h2><ol id="moves"></ol><p class="hint">Click or press Space to skip an animation.</p></aside>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

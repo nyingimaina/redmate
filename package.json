@@ -1,0 +1,25 @@
+{
+  "name": "battle-chess",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx src/core/selftest.ts && tsx src/core/rostertest.ts && tsx server/nettest.ts && tsx src/rig/rigtest.ts && tsx src/audio/audiotest.ts && tsx src/audio/moodtest.ts",
+    "server": "tsx server/index.ts"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "pixi.js": "^8.24.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5"
+  }
+}
