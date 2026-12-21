@@ -4,6 +4,10 @@
 // the same two entry points (cheer / wail).
 import { noise, type Ctx } from './engine'
 
+/** Phones get fewer simultaneous voices: each one is an oscillator plus three filters. */
+const LITE = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)
+const CROWD = LITE ? 0.6 : 1
+
 type Vowel = [number, number, number]
 export const VOWEL: Record<string, Vowel> = {
   a: [800, 1150, 2800],
@@ -43,6 +47,9 @@ export function voice(c: Ctx, o: VoiceOpts) {
     lfo.connect(lg); lg.connect(osc.frequency)
     lfo.start(t); lfo.stop(t + o.dur + 0.1)
   }
+  const soft = ac.createBiquadFilter() // tame the saw's harsh top end (and its aliasing on low sample rates)
+  soft.type = 'lowpass'; soft.frequency.value = 3800; soft.Q.value = 0.5
+  osc.connect(soft)
   const sum = ac.createGain()
   const env = ac.createGain()
   const a = o.a ?? 0.06
@@ -51,7 +58,16 @@ export function voice(c: Ctx, o: VoiceOpts) {
   env.gain.exponentialRampToValueAtTime(0.0001, t + o.dur)
   sum.connect(env); env.connect(c.out)
   const weights = [1, 0.6, 0.32]
-  const qs = [7, 9, 11]
+  let breathBus: GainNode | undefined
+  if (o.breath) {
+    const src = ac.createBufferSource()
+    src.buffer = c.white; src.loop = true
+    breathBus = ac.createGain()
+    breathBus.gain.value = o.breath * 2.2
+    src.connect(breathBus)
+    src.start(t, c.rnd() * 1.5); src.stop(t + o.dur + 0.1)
+  }
+  const qs = [4.5, 5.5, 6.5] // moderate resonance: high Q rings and sounds like a croak
   for (let i = 0; i < 3; i++) {
     const f = ac.createBiquadFilter()
     f.type = 'bandpass'
@@ -60,15 +76,8 @@ export function voice(c: Ctx, o: VoiceOpts) {
     if (o.to) f.frequency.linearRampToValueAtTime(o.to[i]!, t + o.dur)
     const g = ac.createGain()
     g.gain.value = weights[i]!
-    osc.connect(f)
-    if (o.breath) {
-      const src = ac.createBufferSource()
-      src.buffer = c.white; src.loop = true
-      const ng = ac.createGain()
-      ng.gain.value = o.breath * 2.2
-      src.connect(ng); ng.connect(f)
-      src.start(t, c.rnd() * 1.5); src.stop(t + o.dur + 0.1)
-    }
+    soft.connect(f)
+    if (breathBus) breathBus.connect(f)
     f.connect(g); g.connect(sum)
   }
   osc.start(t)
@@ -79,7 +88,7 @@ const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x
 
 /** A cheering crowd. `n` is how many pieces the winner has left: a rout roars, a squeaker whoops raggedly. */
 export function cheer(c: Ctx, n: number, at = 0) {
-  const voices = clamp(Math.round(2 + n * 0.8), 3, 14)
+  const voices = clamp(Math.round((2 + n * 0.8) * CROWD), 3, 14)
   const g = 0.55 / Math.pow(voices, 0.35) // gentler than 1/sqrt(n) so a big army audibly out-roars a small one
   for (let i = 0; i < voices; i++) {
     const low = c.rnd() < 0.5
@@ -92,12 +101,12 @@ export function cheer(c: Ctx, n: number, at = 0) {
   }
   // The roar of the crowd and a scatter of hand claps.
   noise(c, { type: 'bandpass', f0: 1300, f1: 900, q: 0.6, at, dur: 2.4, gain: 0.1 + Math.min(0.12, voices * 0.01), a: 0.5 })
-  for (let i = 0; i < voices * 3; i++) noise(c, { type: 'bandpass', f0: 1800 + c.rnd() * 2500, q: 1.4, at: at + 0.4 + c.rnd() * 1.6, dur: 0.045, gain: 0.07 + c.rnd() * 0.05 })
+  for (let i = 0; i < Math.round(voices * 3 * CROWD); i++) noise(c, { type: 'bandpass', f0: 1800 + c.rnd() * 2500, q: 1.4, at: at + 0.4 + c.rnd() * 1.6, dur: 0.045, gain: 0.07 + c.rnd() * 0.05 })
 }
 
 /** A keening lament. `n` is how many pieces the loser has left; each voice sags and cracks as it falls. */
 export function wail(c: Ctx, n: number, at = 0) {
-  const voices = clamp(Math.round(2 + n * 0.6), 2, 9)
+  const voices = clamp(Math.round((2 + n * 0.6) * CROWD), 2, 9)
   const g = 0.45 / Math.pow(voices, 0.35)
   for (let i = 0; i < voices; i++) {
     const high = c.rnd() < 0.55

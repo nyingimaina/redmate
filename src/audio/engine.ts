@@ -162,7 +162,7 @@ export class Sfx {
     if (!this.ac) {
       const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
       if (!AC) return
-      this.ac = new AC()
+      this.ac = new AC({ latencyHint: 'playback' }) // bigger output buffer: far fewer underruns (crackle) on phones
       this.master = this.ac.createGain()
       this.master.connect(this.ac.destination)
       this.chain = buildChain(this.ac, this.master)

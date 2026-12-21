@@ -2,5 +2,10 @@
   "appId": "dev.workingtitle.chess",
   "appName": "Working Title",
   "webDir": "dist",
-  "android": { "allowMixedContent": true }
+  "android": {
+    "allowMixedContent": true,
+    "adjustMarginsForEdgeToEdge": "force",
+    "backgroundColor": "#12090b"
+  },
+  "backgroundColor": "#12090b"
 }

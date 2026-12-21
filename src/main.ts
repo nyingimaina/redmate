@@ -1,5 +1,6 @@
 import './style.css'
 import { mountShell } from './ui/shell'
+import { Strips } from './ui/strips'
 import { GAME_NAME } from './config'
 import { Game } from './core/game'
 import type { Seat } from './core/game'
@@ -18,6 +19,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 document.title = GAME_NAME
 mountShell() // moves the bar, board and settings form into the zest layout (ids and nodes are preserved)
+const strips = new Strips($('strip-top'), $('strip-bot'))
 $('title').textContent = GAME_NAME
 
 // One shared search worker for all games; warm it so the first real move is not a cold start.
@@ -64,13 +66,14 @@ function applySettings(p: StyledPresenter) {
   p.gore = $<HTMLSelectElement>('gore').value as GoreLevel
   p.pack = $<HTMLSelectElement>('pack').value as WeaponPack
   p.alwaysSkip = $<HTMLInputElement>('skipall').checked
-  p.onPly = (ev) => { addMove(ev.san, !!ev.captured); music.update(moodOf(ev)) } // soundtrack follows who is winning + how close the end is
+  p.onPly = (ev) => { addMove(ev.san, !!ev.captured); strips.ply(ev); music.update(moodOf(ev)) } // soundtrack follows who is winning + how close the end is
   p.onCue = (id) => {
     if (id === 'stop') sfx.stop()
     else if (id.startsWith('gameover:')) {
       // gameover:<result>:<whitePieces>:<blackPieces>
       const [, res, wn, bn] = id.split(':') as [string, 'w' | 'b' | 'draw', string, string]
       const w = Number(wn) || 0, b = Number(bn) || 0
+      strips.over(res)
       music.end(res, res === 'w' ? { winners: w, losers: b } : res === 'b' ? { winners: b, losers: w } : { winners: w, losers: b })
     }
     else { sfx.play(id); if (id.startsWith('atk:')) music.duck(1500) }
@@ -166,9 +169,13 @@ async function newGame() {
   }
 
   view.setOrientation(orientation)
+  const names: Record<Color, string> = mode === 'hot' ? { w: 'White', b: 'Black' }
+    : mode === 'online' ? (orientation === 'w' ? { w: 'You', b: 'Opponent' } : { w: 'Opponent', b: 'You' })
+    : orientation === 'w' ? { w: 'You', b: `AI · ${['Easy', 'Normal', 'Hard'][depth - 1] ?? 'Normal'}` } : { w: `AI · ${['Easy', 'Normal', 'Hard'][depth - 1] ?? 'Normal'}`, b: 'You' }
+  strips.reset(orientation, names)
   music.start() // fresh, quiet, undecided opening; it builds with the game
   game = new Game({ seats, presenter: view, transport, seed, history })
-  for (const ev of game.log) if (ev.kind === 'ply') addMove(ev.san, !!ev.captured)
+  for (const ev of game.log) if (ev.kind === 'ply') { addMove(ev.san, !!ev.captured); strips.ply(ev) }
   void game.run().catch((e) => console.error(e))
 }
 

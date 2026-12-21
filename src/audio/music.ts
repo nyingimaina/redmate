@@ -153,7 +153,8 @@ export class Music {
     if (!this.ac) {
       const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
       if (!AC) return
-      const ac = (this.ac = new AC())
+      // 'playback' latency = a bigger output buffer: far fewer underruns (crackle) on phones
+      const ac = (this.ac = new AC({ latencyHint: 'playback' }))
       this.master = ac.createGain()
       this.duckG = ac.createGain()
       this.bus = ac.createGain()
@@ -164,7 +165,7 @@ export class Music {
       this.duckG.connect(chain.input)
       // A small reverb (generated impulse) gives it a hall to live in.
       const conv = ac.createConvolver()
-      const len = Math.floor(ac.sampleRate * 2.2)
+      const len = Math.floor(ac.sampleRate * 1.4)
       const ir = ac.createBuffer(2, len, ac.sampleRate)
       for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) }
       conv.buffer = ir
