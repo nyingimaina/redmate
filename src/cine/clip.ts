@@ -39,8 +39,10 @@ export async function record(s: Shoot): Promise<Blob | undefined> {
     shade.addColorStop(0, 'rgba(0,0,0,0)'); shade.addColorStop(1, 'rgba(0,0,0,.75)')
     g.fillStyle = shade; g.fillRect(0, h * 0.78, w, h * 0.22)
     g.textAlign = 'center'
-    g.fillStyle = '#ffc233'; g.font = `800 ${w * 0.075}px system-ui, sans-serif`; g.fillText(GAME_NAME.toUpperCase(), w / 2, h - w * 0.075)
-    g.fillStyle = '#fff'; g.font = `600 ${w * 0.036}px system-ui, sans-serif`; g.fillText(s.caption, w / 2, h - w * 0.025, w * 0.94)
+    g.fillStyle = '#ffc233'; g.font = `800 ${w * 0.075}px system-ui, sans-serif`; g.fillText(GAME_NAME.toUpperCase(), w / 2, h - w * 0.085)
+    g.fillStyle = '#fff'; g.font = `600 ${w * 0.036}px system-ui, sans-serif`; g.fillText(s.caption, w / 2, h - w * 0.038, w * 0.94)
+    // Where to get it, small: a clip travels without the message it was sent with.
+    g.fillStyle = 'rgba(255,255,255,.65)'; g.font = `500 ${w * 0.024}px system-ui, sans-serif`; g.fillText('github.com/nyingimaina/redmate', w / 2, h - w * 0.01)
   }
   paint(s.from)
 
@@ -89,7 +91,7 @@ const base64 = (blob: Blob) => new Promise<string>((resolve, reject) => {
 /** Hand the clip to the player: the share sheet where there is one, otherwise a saved file. */
 export async function give(clip: Blob): Promise<'shared' | 'saved' | 'failed'> {
   const name = `${GAME_NAME.toLowerCase().replace(/\s+/g, '-')}-finish.${clip.type.includes('mp4') ? 'mp4' : 'webm'}`
-  const text = [GAME_NAME, DOWNLOAD_URL].filter(Boolean).join(' ')
+  const text = `${GAME_NAME}: fierce battles, fatal finishes. ${DOWNLOAD_URL}`
   try {
     if (Capacitor.getPlatform() === 'android') {
       await Native.shareClip({ data: await base64(clip), mime: clip.type, name, text })

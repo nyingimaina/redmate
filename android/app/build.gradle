@@ -1,6 +1,21 @@
 apply plugin: 'com.android.application'
 
+// The release key lives outside the repository; point REDMATE_SIGNING at its properties file.
+def signing = new Properties()
+def signingFile = System.getenv('REDMATE_SIGNING')
+if (signingFile) file(signingFile).withInputStream { signing.load(it) }
+
 android {
+    signingConfigs {
+        release {
+            if (signingFile) {
+                storeFile file(signing.storeFile)
+                storePassword signing.storePassword
+                keyAlias signing.keyAlias
+                keyPassword signing.keyPassword
+            }
+        }
+    }
     namespace "dev.workingtitle.chess"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
@@ -18,6 +33,7 @@ android {
     }
     buildTypes {
         release {
+            if (signingFile) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

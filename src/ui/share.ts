@@ -6,7 +6,7 @@ const Nearby = registerPlugin<{ share(o: { text: string }): Promise<void> }>('Ne
 const TAG = 'WTC1:'
 
 export const inviteText = (code: string) =>
-  `Play me at ${GAME_NAME}! Copy this whole message, open the game, tap \u2694 then "I have an invite".\n${TAG}${code}\nNo game yet? ${DOWNLOAD_URL || '(download link coming soon)'}`
+  `Play me at ${GAME_NAME}! Copy this whole message, open the game, tap Friend, then "I have an invite".\n${TAG}${code}\nNo game yet? Get it free for Android: ${DOWNLOAD_URL}`
 
 export const replyText = (code: string) => `My reply for ${GAME_NAME} - copy this whole message and paste it in the game.\n${TAG}${code}`
 
