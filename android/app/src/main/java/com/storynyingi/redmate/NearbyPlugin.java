@@ -1,4 +1,4 @@
-package dev.workingtitle.chess;
+package com.storynyingi.redmate;
 
 import android.content.Context;
 import android.content.ClipData;

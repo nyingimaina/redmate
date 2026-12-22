@@ -16,6 +16,12 @@
     <div id="bar">
       <svg class="mark" viewBox="0 0 108 108" aria-hidden="true"><rect width="108" height="108" rx="30"/><g transform="translate(54 54) scale(1.06) translate(-54 -56)"><path d="M51.5 17h5v5.5h5.5v5h-5.5V35h-5v-7.5H46v-5h5.5zM28 68L24 40l17 12 13-19 13 19 17-12-4 28zM20 39a4.5 4.5 0 109 0 4.5 4.5 0 10-9 0zM79 39a4.5 4.5 0 109 0 4.5 4.5 0 10-9 0zM29 68h50a3 3 0 013 3v4a3 3 0 01-3 3H29a3 3 0 01-3-3v-4a3 3 0 013-3z"/><path class="drop" d="M54 73c0 0-8.500 10.500-8.500 15.500a8.500 8.500 0 0017 0C62.500 83.500 54 73 54 73z"/></g></svg>
       <h1 id="title">%GAME_NAME%</h1>
+      <div id="soundlevel" role="radiogroup" aria-label="Sound">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4zM16.500 9a4 4 0 010 6"/></svg>
+        <button type="button" role="radio" data-level="all" title="Everything: music, titles and the finish">All</button>
+        <button type="button" role="radio" data-level="moves" title="Only moves, captures and check">Moves &amp; captures</button>
+        <button type="button" role="radio" data-level="off" title="Silent">Off</button>
+      </div>
     </div>
     <nav id="dock" aria-label="Game actions">
       <button id="new" type="button" title="Start a new game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New</span></button>
@@ -34,12 +40,9 @@
     </div>
     <div id="strip-bot"></div>
     <div id="settings" class="controls">
-      <section>
-        <h2>Your rating</h2>
-        <div id="rating" class="rating"></div>
-      </section>
-      <section>
+      <section data-tab="game">
         <h2>Game</h2>
+        <p class="about">Who you play, how hard, and how a capture plays out. Changing the opponent starts a new game.</p>
         <label>Mode
           <select id="mode">
             <option value="ai-w">vs AI (you: White)</option>
@@ -53,9 +56,20 @@
         </label>
         <label title="Time each side gets. Online rooms use the choice of whoever opened them.">Clock <select id="clock"></select></label>
         <span id="net"></span>
+        <label>Gore
+          <select id="gore" data-ui="segments"><option value="full">Full</option><option value="cartoon">Cartoon</option><option value="off">Off</option></select>
+        </label>
+        <label>Weapons
+          <select id="pack" data-ui="segments"><option value="real">Historical</option><option value="scifi">Sci-fi</option></select>
+        </label>
+        <label>Capture speed
+          <select id="tempo" data-ui="segments"><option value="1">Quick</option><option value="1.5" selected>Normal</option><option value="2.2">Dramatic</option></select>
+        </label>
+        <label class="chk"><input type="checkbox" id="skipall" /> Always skip animations</label>
       </section>
-      <section>
+      <section data-tab="look">
         <h2>Look</h2>
+        <p class="about">How the board and the app are dressed. Nothing here changes the game.</p>
         <label>Style
           <select id="look"></select>
         </label>
@@ -70,24 +84,20 @@
         </label>
         <label class="chk" title="A tone behind the board that leans towards whoever is ahead"><input type="checkbox" id="scenery" checked /> Backdrop</label>
         <label class="chk" title="A rough guide from material and king safety"><input type="checkbox" id="ahead" checked /> Show who is ahead</label>
-        <label>Gore
-          <select id="gore" data-ui="segments"><option value="full">Full</option><option value="cartoon">Cartoon</option><option value="off">Off</option></select>
-        </label>
-        <label>Weapons
-          <select id="pack" data-ui="segments"><option value="real">Historical</option><option value="scifi">Sci-fi</option></select>
-        </label>
-        <label>Capture speed
-          <select id="tempo" data-ui="segments"><option value="1">Quick</option><option value="1.5" selected>Normal</option><option value="2.2">Dramatic</option></select>
-        </label>
-        <label class="chk"><input type="checkbox" id="skipall" /> Always skip animations</label>
+      </section>
+      <section data-tab="scenes">
+        <h2>Scenes</h2>
+        <p class="about">The set pieces: titles, the armies arriving, and the finish. Any of them can be turned off.</p>
+        <label class="chk" title="The studio titles when the game opens"><input type="checkbox" id="intro" checked /> Opening titles</label>
+        <button id="introplay" type="button">Watch the titles</button>
+        <label class="chk" title="Both armies charge onto the board when a game starts; a tap ends it"><input type="checkbox" id="entry" checked /> Armies charge in</label>
         <label class="chk"><input type="checkbox" id="cine" checked /> 3D duel of the kings at the end</label>
         <label class="chk" title="About 10 seconds instead of 17"><input type="checkbox" id="shortend" /> Short ending</label>
         <button id="cinepreview" type="button">Preview the duel</button>
-        <label class="chk" title="The studio titles when the game opens"><input type="checkbox" id="intro" checked /> Opening titles</label>
-        <button id="introplay" type="button">Watch the titles</button>
       </section>
-      <section>
+      <section data-tab="sound">
         <h2>Sound</h2>
+        <p class="about">What you hear and feel. Turn alerts and vibration stay on this phone.</p>
         <label title="Both of you see this choice. Turn alerts and vibration stay on each phone.">Game sound on
           <select id="speakers" data-ui="segments"><option value="both">Both</option><option value="mine">This phone</option><option value="theirs">Friend's</option></select>
         </label>
@@ -95,6 +105,11 @@
         <label class="chk" title="Adaptive soundtrack: builds as the game nears checkmate"><input type="checkbox" id="music" checked /> Music <input type="range" id="mvol" min="0" max="100" value="45" aria-label="Music volume" /></label>
         <label class="chk" title="A sound, a flashing tab and a reminder when the other side has moved"><input type="checkbox" id="alerts" checked /> Call me when it is my turn</label>
         <label class="chk" title="Phone only"><input type="checkbox" id="haptics" checked /> Vibration (phones)</label>
+      </section>
+      <section data-tab="you">
+        <h2>You</h2>
+        <p class="about">Your rating against the computer, kept on this device only.</p>
+        <div id="rating" class="rating"></div>
       </section>
     </div>
     <div id="movelist">

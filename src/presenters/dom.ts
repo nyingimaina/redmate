@@ -1,6 +1,7 @@
 // Presenter #0: DOM + Web Animations. Unicode pieces, CSS/WAAPI effects, zero assets.
 // It implements the Presenter contract only: it never decides rules, it just shows events.
 import { describeFinisher, pieceName } from '../core/finishers'
+import { isKingSquare } from './entry'
 import type {
   BoardState, Color, GameEvent, LegalMove, PieceRef, PieceType, PlyEvent, Presenter, Roster, Square,
 } from '../core/types'
@@ -268,6 +269,20 @@ export class DomPresenter implements StyledPresenter {
         if (m.from === this.pick.selected) this.squares.get(m.to)?.classList.add('target')
       }
     }
+  }
+
+  enter(delay: (sq: Square) => number, ms: number) {
+    const anims = [...this.pieces].map(([sq, el]) => {
+      // Each army comes over its own edge, hits its square, and jabs at the other side.
+      const home = sqPos(sq, this.orientation === 'b').top < 50 ? -1 : 1
+      const at = (squares: number) => `0 ${home * squares * 100}%`
+      return el.animate(
+        [{ translate: at(4.5), opacity: 0, easing: 'cubic-bezier(.5,0,.9,.6)' }, { opacity: 1, offset: 0.2 }, { translate: at(0), scale: '1.16', offset: 0.7 }, { translate: at(isKingSquare(sq) ? -0.42 : -0.2), scale: '1.08', offset: 0.84 }, { translate: at(0), scale: '1', opacity: 1 }],
+        { duration: ms, delay: delay(sq), fill: 'backwards' })
+    })
+    // The whole board takes the kings' landing.
+    anims.push(this.wrap.animate([{ translate: '0 0' }, { translate: '0 5px' }, { translate: '0 -4px' }, { translate: '0 2px' }, { translate: '0 0' }], { duration: 220, delay: delay('e1') + ms * 0.7 }))
+    return () => { for (const x of anims) x.finish() }
   }
 
   // ---------------- input ----------------

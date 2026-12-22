@@ -22,6 +22,8 @@ export interface StyledPresenter extends Presenter {
   review(past?: Past): void
   /** Finish any animation now. */
   skip(): void
+  /** Drop the pieces into place; the returned call lands them at once. */
+  enter(delay: (sq: Square) => number, ms: number): () => void
   clearDecals(): void
   /** Release listeners and GPU resources; the container is left empty. */
   destroy(): void

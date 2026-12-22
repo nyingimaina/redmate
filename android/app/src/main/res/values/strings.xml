@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">Redmate</string>
     <string name="title_activity_main">Redmate</string>
-    <string name="package_name">dev.workingtitle.chess</string>
-    <string name="custom_url_scheme">dev.workingtitle.chess</string>
+    <string name="package_name">com.storynyingi.redmate</string>
+    <string name="custom_url_scheme">com.storynyingi.redmate</string>
 </resources>

@@ -5,6 +5,7 @@ import { createElement, useEffect, useLayoutEffect, useRef, useState } from 'rea
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { ZestLayoutThemeProvider, ZestResponsiveLayout } from 'jattac.libs.web.zest-responsive-layout'
+import ZestTabs from 'jattac.libs.web.zest-tabs'
 
 import { closeSheet } from './sheet'
 import { closeLobby } from './lobby'
@@ -25,6 +26,21 @@ function Host({ node, className }: { node: HTMLElement; className?: string }) {
 }
 
 type Which = 'settings' | 'moves'
+
+const TABS = [['game', 'Game'], ['look', 'Look'], ['scenes', 'Scenes'], ['sound', 'Sound'], ['you', 'You']].map(([value, label]) => ({ value: value!, label: label! }))
+const TAB_KEY = 'bc:tab'
+
+/** The settings form behind a row of tabs; the last one opened is remembered. */
+function Settings({ node }: { node: HTMLElement }) {
+  const [tab, setTab] = useState(() => {
+    const kept = localStorage.getItem(TAB_KEY)
+    return TABS.some((t) => t.value === kept) ? kept! : 'game'
+  })
+  const pick = (next: string) => { setTab(next); localStorage.setItem(TAB_KEY, next) }
+  return createElement('div', { className: 'bc-settings', 'data-tab': tab },
+    createElement('div', { className: 'bc-tabs' }, createElement(ZestTabs<string>, { items: TABS, activeValue: tab, onChange: pick, id: 'settings' })),
+    createElement(Host, { node }))
+}
 
 interface Nodes { dock: HTMLElement; bar: HTMLElement; top: HTMLElement; game: HTMLElement; bottom: HTMLElement; settings: HTMLElement; moves: HTMLElement }
 
@@ -81,7 +97,7 @@ function Shell({ dock, bar, top, game, bottom, settings, moves }: Nodes) {
         enableDesktopOverlay: false, // never dim the board
         enableBounceAnimation: false,
         className: 'bc-layout',
-        sidePane: { visible: open, title: shown === 'moves' ? 'Moves' : 'Settings', keepMounted: true, onClose: () => setWhich(null), content: createElement(Host, { node: shown === 'moves' ? moves : settings }) },
+        sidePane: { visible: open, title: shown === 'moves' ? 'Moves' : 'Settings', keepMounted: true, onClose: () => setWhich(null), content: shown === 'moves' ? createElement(Host, { node: moves }) : createElement(Settings, { node: settings }) },
       },
       createElement('div', { className: 'bc-frame' },
         createElement(Host, { node: bar }),

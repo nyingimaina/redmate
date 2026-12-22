@@ -292,3 +292,27 @@ html .cine .cine-panel dl div { padding-block: 1px; }
 /* In play the name is only lightly marked: short runs, no spatter, nothing moving. */
 #title .wordmark circle { display: none; }
 #title .wordmark .run { animation: none; transform: scaleY(.32); opacity: .7; }
+
+/* ---- display faces (see public/LICENSES-fonts.txt) ---- */
+@font-face { font-family: 'Cinzel'; font-weight: 600; font-display: swap; src: url('./fonts/cinzel-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Cinzel'; font-weight: 700; font-display: swap; src: url('./fonts/cinzel-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Cinzel Decorative'; font-weight: 700; font-display: swap; src: url('./fonts/cinzel-decorative-latin-700-normal.woff2') format('woff2'); }
+.wordmark text { font-family: 'Cinzel Decorative', 'Cinzel', serif; font-size: 108px; }
+.intro p { font-family: 'Cinzel', serif; }
+.intro p.studio b { font-weight: 700; letter-spacing: .12em; }
+.intro p.studio i, .intro p.name i { font-family: 'Cinzel', serif; font-weight: 600; }
+.cine-shout, .cine-panel > b, .cine-bar b { font-family: 'Cinzel', serif !important; font-weight: 700 !important; font-stretch: normal !important; }
+
+/* ---- settings, in tabs ---- */
+.bc-tabs { --zt-container-bg: color-mix(in srgb, var(--text) 9%, transparent); --zt-arrow-fade: var(--surface); --zt-active-bg: var(--accent-fill); --zt-active-text: #fff; --zt-inactive-text: var(--text); --zt-active-glow: none; position: sticky; top: 0; z-index: 2; background: var(--surface); padding: 2px 0 10px; }
+.bc-settings #settings > section { display: none; }
+.bc-settings[data-tab="game"] #settings > section[data-tab="game"], .bc-settings[data-tab="look"] #settings > section[data-tab="look"], .bc-settings[data-tab="scenes"] #settings > section[data-tab="scenes"], .bc-settings[data-tab="sound"] #settings > section[data-tab="sound"], .bc-settings[data-tab="you"] #settings > section[data-tab="you"] { display: flex; }
+.controls .about { margin: 0 0 4px; font-size: 13px; opacity: .72; line-height: 1.4; }
+
+/* ---- the master sound switch, under the name ---- */
+#bar { flex-wrap: wrap; row-gap: 6px; }
+#soundlevel { flex: 0 0 100%; display: flex; align-items: center; justify-content: center; gap: 2px; }
+#soundlevel svg { width: 15px; height: 15px; margin-right: 6px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; opacity: .7; }
+#bar #soundlevel button { all: unset; cursor: pointer; padding: 5px 11px; border-radius: 999px; font: 600 11.5px/1 system-ui, sans-serif; letter-spacing: .02em; color: var(--text); opacity: .65; -webkit-tap-highlight-color: transparent; }
+#bar #soundlevel button[aria-checked='true'] { opacity: 1; color: #fff; background: var(--accent-fill); }
+#bar #soundlevel button:focus-visible { outline: 2px solid var(--accent); }

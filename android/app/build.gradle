@@ -16,10 +16,10 @@ android {
             }
         }
     }
-    namespace "dev.workingtitle.chess"
+    namespace "com.storynyingi.redmate"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "dev.workingtitle.chess"
+        applicationId "com.storynyingi.redmate"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1

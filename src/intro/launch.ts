@@ -32,7 +32,9 @@ export async function showIntro(sound: boolean): Promise<void> {
   const back = w.__back
   w.__back = () => { skip.abort(); return true } // Android's Back button skips
   try {
-    const { playIntro } = await import('./scene')
+    // The titles are set in their own faces: have them ready before the first card shows.
+    const faces = ["700 40px Cinzel", "600 20px Cinzel", "700 80px 'Cinzel Decorative'"].map((f) => document.fonts.load(f))
+    const [{ playIntro }] = await Promise.all([import('./scene'), Promise.race([Promise.allSettled(faces), new Promise((r) => setTimeout(r, 1500))])])
     if (!skip.signal.aborted) await playIntro(root, skip.signal, sound)
   } catch (e) {
     console.warn('opening titles unavailable', e)

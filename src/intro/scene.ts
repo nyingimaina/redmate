@@ -219,9 +219,9 @@ export function playIntro(root: HTMLElement, skip: AbortSignal, sound: boolean):
   window.addEventListener('resize', fit)
 
   return new Promise((done) => {
-    let start: number | undefined, shown = -1, frame = 0
+    let last: number | undefined, seen = 0, shown = -1, frame = 0
     const audio = sound ? soundtrack({ length: LENGTH, lands: [...STEPS, TAKE].map((t) => t + 0.55), hit: HIT, sway: 6.2, walk: WALK, fall: FALL, title: CARDS[1]![0] }) : undefined
-    const elapsed = () => (start === undefined ? 0 : (performance.now() - start) / 1000)
+    const elapsed = () => seen
     // Where audio is held back until a tap, say so; a tap anywhere but the buttons lets it in.
     const cue = Object.assign(document.createElement('span'), { className: 'intro-sound', textContent: 'Tap for sound', hidden: true })
     root.appendChild(cue)
@@ -268,12 +268,12 @@ export function playIntro(root: HTMLElement, skip: AbortSignal, sound: boolean):
     renderer.compile(stage.scene, camera)
     draw(0)
     const tick = (now: number) => {
-      if (start === undefined) {
-        start = now
+      if (last === undefined) {
         void audio?.play(elapsed)
         setTimeout(() => { if (audio?.blocked) cue.hidden = false }, 500)
-      }
-      const t = (now - start) / 1000
+      } else seen += Math.min(0.1, (now - last) / 1000)
+      last = now
+      const t = seen
       draw(Math.min(t, LENGTH))
       if (t >= LENGTH + 0.6) return finish()
       frame = requestAnimationFrame(tick)

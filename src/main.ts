@@ -24,6 +24,8 @@ import { DomPresenter } from './presenters/dom'
 import { buzz, setHaptics } from './ui/haptics'
 import { gameStats } from './core/stats'
 import { introWanted, setIntroWanted, showIntro } from './intro/launch'
+import { DROP, ENTRY_KINGS, ENTRY_LANDS, entryDelay } from './presenters/entry'
+import { marching } from './audio/entry'
 import { checkAlarm, crumble, kingsMeet } from './audio/alerts'
 import { threatTo } from './audio/threat'
 import { attention } from './ui/attention'
@@ -91,7 +93,7 @@ const cineOpts = () => {
   const last = game!.log[game!.log.length - 1]
   return {
     gore: $<HTMLSelectElement>('gore').value as GoreLevel,
-    volume: $<HTMLInputElement>('sound').checked && !hushed() ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
+    volume: $<HTMLInputElement>('sound').checked && !hushed() && extras() ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
     local: ($<HTMLSelectElement>('mode').value === 'hot' ? ['w', 'b'] : [mine]) as Color[],
     board: last?.kind === 'gameover' ? last.boardAfter : plies[plies.length - 1]?.boardAfter ?? boardOf(new Chess()),
     orientation: mine,
@@ -107,7 +109,7 @@ async function playScene(kind: 'end' | 'preview', onResult?: () => void) {
   const c = await loadCine()
   const spec = kind === 'end' ? c.specForGame(game.log, game.roster, cineOpts()) : c.specForPreview(game.roster, cineOpts())
   if (!spec || mineNow.signal.aborted) return
-  if (!hushed()) sfx.run(kingsMeet)
+  if (!hushed() && extras()) sfx.run(kingsMeet)
   music.duck(14_000)
   const { rematch } = await c.playCinematic(spec, sfx.context, mineNow.signal, onResult)
   if (rematch) void newGame()
@@ -181,7 +183,7 @@ let currentRenderer: RendererKind | undefined
 const sfx = new Sfx(RECIPES)
 const music = new Music()
 // The settings not saved elsewhere. Restored here, before anything reads them.
-for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead']) {
+for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead', 'entry']) {
   const el = $<HTMLInputElement | HTMLSelectElement>(id), key = `bc:set:${id}`
   const box = el instanceof HTMLInputElement
   const kept = localStorage.getItem(key)
@@ -201,6 +203,12 @@ $<HTMLInputElement>('vol').value = String(saved.vol ?? 70)
 $<HTMLInputElement>('music').checked = saved.music ?? true
 $<HTMLInputElement>('mvol').value = String(saved.mvol ?? 45)
 let session: PeerSession | undefined // the line to another device, while there is one
+// The master switch on the home screen: everything, just the sounds of play, or nothing.
+type Loudness = 'all' | 'moves' | 'off'
+const LOUD_KEY = 'bc:loudness'
+let loudness: Loudness = (['all', 'moves', 'off'] as const).find((l) => l === localStorage.getItem(LOUD_KEY)) ?? 'all'
+/** Music, titles, the finish and other flourishes. */
+const extras = () => loudness === 'all'
 /** With a friend's phone beside us, one of the two can do the noise-making. Alerts and vibration are never hushed. */
 const hushed = () => !!session && session.speakers !== 'both' && (session.speakers === 'host') !== session.host
 const fromHere = (mineOrTheirs: string): Speakers => mineOrTheirs === 'both' ? 'both' : (mineOrTheirs === 'mine') === !!session?.host ? 'host' : 'guest'
@@ -212,17 +220,33 @@ function showSpeakers() {
 function syncAudio() {
   const gore = $<HTMLSelectElement>('gore').value
   document.documentElement.dataset.gore = gore
-  sfx.enabled = $<HTMLInputElement>('sound').checked
+  sfx.enabled = $<HTMLInputElement>('sound').checked && loudness !== 'off'
   sfx.volume = Number($<HTMLInputElement>('vol').value) / 100
   sfx.pitch = gore === 'cartoon' ? 1.35 : 1 // cartoon plays higher and sillier
   sfx.level = gore === 'off' ? 0.5 : 1 // gore Off is the quiet mode
   sfx.syncVolume()
-  music.enabled = $<HTMLInputElement>('music').checked && !hushed()
+  music.enabled = $<HTMLInputElement>('music').checked && !hushed() && extras()
   music.volume = (Number($<HTMLInputElement>('mvol').value) / 100) * 0.9
   music.syncVolume()
-  localStorage.setItem('bc:sound', JSON.stringify({ on: sfx.enabled, vol: Math.round(sfx.volume * 100), music: $<HTMLInputElement>('music').checked, mvol: Number($<HTMLInputElement>('mvol').value) }))
+  localStorage.setItem('bc:sound', JSON.stringify({ on: $<HTMLInputElement>('sound').checked, vol: Math.round(sfx.volume * 100), music: $<HTMLInputElement>('music').checked, mvol: Number($<HTMLInputElement>('mvol').value) }))
 }
 syncAudio()
+function showLoudness() {
+  for (const b of Array.from($('soundlevel').querySelectorAll('button'))) b.setAttribute('aria-checked', String(b.dataset.level === loudness))
+}
+showLoudness()
+$('soundlevel').addEventListener('click', (e) => {
+  const next = (e.target as HTMLElement).closest('button')?.dataset.level as Loudness | undefined
+  if (!next) return
+  loudness = next
+  localStorage.setItem(LOUD_KEY, next)
+  showLoudness()
+  sfx.unlock()
+  if (next !== 'all') sfx.stop()
+  syncAudio()
+  if (next === 'all') music.start()
+  if (next !== 'off') sfx.play('move') // say what was chosen
+})
 $<HTMLSelectElement>('look').addEventListener('change', () => {
   localStorage.setItem('bc:style', $<HTMLSelectElement>('look').value)
   paint()
@@ -237,7 +261,7 @@ $<HTMLSelectElement>('board').addEventListener('change', () => {
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => { sfx.unlock(); music.unlock() }, { once: true, capture: true })
 for (const id of ['sound', 'vol', 'gore', 'music', 'mvol']) $(id).addEventListener('input', syncAudio)
 
-const alerts = attention(sfx, GAME_NAME, () => $<HTMLInputElement>('alerts').checked && $<HTMLInputElement>('sound').checked)
+const alerts = attention(sfx, GAME_NAME, () => $<HTMLInputElement>('alerts').checked && $<HTMLInputElement>('sound').checked && loudness !== 'off')
 
 function applySettings(p: StyledPresenter) {
   p.tempo = Number($<HTMLSelectElement>('tempo').value)
@@ -291,7 +315,7 @@ function applySettings(p: StyledPresenter) {
         rated = false
         localStorage.setItem(FORM_KEY, JSON.stringify(afterGame(loadForm(), res === 'draw' ? 0.5 : res === mine ? 1 : 0)))
       }
-      const end = () => hushed() ? undefined : music.end(res, res === 'w' ? { winners: w, losers: b } : res === 'b' ? { winners: b, losers: w } : { winners: w, losers: b })
+      const end = () => hushed() || !extras() ? undefined : music.end(res, res === 'w' ? { winners: w, losers: b } : res === 'b' ? { winners: b, losers: w } : { winners: w, losers: b })
       // The 3D scene (if on) goes first; the crowd and fanfare land when the viewer comes back to the board.
       $<HTMLButtonElement>('resign').disabled = true
       if ($<HTMLInputElement>('cine').checked && !$<HTMLInputElement>('skipall').checked) {
@@ -459,6 +483,22 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
   at = undefined
   stepButtons()
   void game.run().catch((e) => console.error(e))
+  marchOn(view)
+}
+
+// The armies drop into place over about a second. It never holds up the game: the board already
+// takes moves, White's first move is off the clock, and a touch lands everything at once. Rematches
+// in quick succession go without.
+let marched = -Infinity
+function marchOn(view: StyledPresenter) {
+  const quick = performance.now() - marched < 20_000
+  marched = performance.now()
+  if (quick || !$<HTMLInputElement>('entry').checked || $<HTMLInputElement>('skipall').checked || game!.log.length > 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const land = view.enter(entryDelay, DROP)
+  if (!hushed() && extras()) sfx.run(marching(ENTRY_LANDS, ENTRY_KINGS))
+  const now = () => { land(); sfx.stop() }
+  $('game').addEventListener('pointerdown', now, { once: true, capture: true })
+  setTimeout(() => $('game').removeEventListener('pointerdown', now, { capture: true }), ENTRY_KINGS + DROP)
 }
 
 $('new').addEventListener('click', () => void newGame())
@@ -482,7 +522,7 @@ setInterval(() => {
   if (!gap || performance.now() < nextTick) return
   nextTick = performance.now() + gap
   const urgent = (running === 'w' ? w : b) < 10_000
-  if (!hushed()) sfx.run(tick(urgent))
+  if (!hushed() && extras()) sfx.run(tick(urgent))
   if (urgent) buzz('step')
 }, 100)
 
@@ -556,7 +596,7 @@ for (const el of Array.from($('settings').querySelectorAll('select'))) dress(el)
 showSpeakers()
 
 // The studio titles first, when wanted; the game (and its clock) starts once they are over.
-const soundOn = () => $<HTMLInputElement>('sound').checked
+const soundOn = () => $<HTMLInputElement>('sound').checked && extras()
 $<HTMLInputElement>('intro').checked = introWanted()
 $<HTMLInputElement>('intro').addEventListener('change', (e) => setIntroWanted((e.target as HTMLInputElement).checked))
 $('introplay').addEventListener('click', () => void showIntro(soundOn()).then(() => { $<HTMLInputElement>('intro').checked = introWanted() }))

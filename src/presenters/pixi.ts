@@ -3,6 +3,7 @@
 // physics for gore, and persistent blood stains that fade to a faint mark.
 import { Application, Container, Graphics, Rectangle, Sprite, Text } from 'pixi.js'
 import { describeFinisher } from '../core/finishers'
+import { isKingSquare } from './entry'
 import type {
   BoardState, Color, GameEvent, LegalMove, PieceRef, PieceType, PlyEvent, Roster, Square,
 } from '../core/types'
@@ -298,6 +299,24 @@ export class PixiPresenter implements StyledPresenter {
     }
     this.applyFallen()
     this.paintMarks()
+  }
+
+  enter(delay: (sq: Square) => number, ms: number) {
+    const landing = new Set<() => void>()
+    for (const [sq, v] of this.pieces) {
+      let done = false
+      const home = v.by < S * 4 ? -1 : 1, jab = isKingSquare(sq) ? 0.42 : 0.2
+      const land = () => { done = true; v.position.y = v.by; v.alpha = 1; landing.delete(land) }
+      landing.add(land)
+      v.alpha = 0
+      void this.tween(ms, (p) => {
+        if (done || v.destroyed) return
+        const u = Math.min(1, p / 0.7)
+        v.alpha = Math.min(1, p / 0.2)
+        v.position.y = v.by + home * S * (p < 0.7 ? 4.5 * (1 - u * u * u) : -jab * Math.sin(((p - 0.7) / 0.3) * Math.PI))
+      }, { delay: delay(sq), ease: (p) => p }).then(() => { if (!v.destroyed) land() })
+    }
+    return () => { for (const land of [...landing]) land() }
   }
 
   /** Leave the checkmated king lying on its square. */

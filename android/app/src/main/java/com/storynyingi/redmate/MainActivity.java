@@ -1,4 +1,4 @@
-package dev.workingtitle.chess;
+package com.storynyingi.redmate;
 
 import android.graphics.Color;
 import android.os.Bundle;
