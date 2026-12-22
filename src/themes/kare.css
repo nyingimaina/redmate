@@ -1,0 +1,64 @@
+/* Kare: after Susan Kare's first Macintosh. Two colours only, hard one-pixel thinking drawn at 2px,
+   dithered grounds, a striped title bar, and inversion as the only highlight. Dark mode swaps ink and paper. */
+:root[data-style=kare] {
+  --ink: #f4f4ef; --paper: #0c0c0c;
+  &[data-theme=light] { --ink: #0c0c0c; --paper: #fbfbf6; }
+  & { --bg: #0c0c0c; --surface: var(--paper); --raised: var(--paper); --line: var(--ink); --text: var(--ink); --muted: var(--ink); --accent: var(--ink); --accent-fill: var(--ink); --title: var(--ink); --lead-tint: var(--ink); --glow: transparent; }
+  &[data-theme=light] { --bg: #fbfbf6; }
+
+  & body { font-family: 'Monaco', 'Cascadia Mono', 'Consolas', 'Droid Sans Mono', monospace; }
+  & button { border-radius: 8px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); font-weight: 700; box-shadow: 2px 2px 0 var(--ink); }
+  & button:active { background: var(--ink); color: var(--paper); }
+
+  & #bar { margin: 8px 0 6px; padding: 5px 8px; border: 2px solid var(--ink); gap: 8px; background: repeating-linear-gradient(var(--ink) 0 2px, transparent 2px 4px) center / calc(100% - 8px) 18px no-repeat var(--paper); }
+  & #bar .mark { width: 26px; height: 26px; background: var(--paper); padding: 0 3px; box-sizing: content-box; shape-rendering: crispEdges; }
+  & #bar .mark rect { fill: none; } & #bar .mark path, & #bar .mark .drop { fill: var(--ink); }
+  & #bar h1 { flex: 0 1 auto; background: var(--paper); padding: 0 10px; font: 700 18px/26px 'Monaco', 'Cascadia Mono', 'Consolas', monospace; }
+
+  & .bc-wrap, & .bcp-wrap { border: 2px solid var(--ink); border-radius: 0; box-shadow: 4px 4px 0 var(--ink); }
+  & #balance { height: 8px; border: 2px solid var(--ink); border-radius: 0; box-sizing: border-box; }
+
+  & .bc-strip { border: 2px solid var(--ink); border-radius: 0; background: var(--paper); box-shadow: 3px 3px 0 var(--ink); }
+  & .bc-strip .sw, & .bc-strip .sw.black { border: 2px solid var(--ink); border-radius: 0; }
+  & .bc-strip.turn-on, & .bc-strip.winner { background: var(--ink); color: var(--paper); border-color: var(--ink); box-shadow: 3px 3px 0 var(--ink); }
+  & .bc-strip.turn-on .lead, & .bc-strip.winner .lead { color: var(--paper); }
+  & .bc-strip.turn-on .sw { border-color: var(--paper); }
+  & .bc-strip .clk { border: 2px solid var(--ink); border-radius: 0; background: var(--paper); color: var(--ink); }
+  & .bc-strip .clk.low { border-style: dashed; }
+
+  & button.step { border-radius: 0; background: var(--paper); }
+  & #live { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+  & #dock { background: var(--paper); border: 2px solid var(--ink); border-radius: 0; box-shadow: 4px 4px 0 var(--ink); gap: 0; padding: 0; }
+  & #dock button { border: 0; border-right: 2px solid var(--ink); border-radius: 0; box-shadow: none; color: var(--ink); }
+  & #dock button:last-child { border-right: 0; }
+  & #dock button svg { stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
+  & #dock button:hover { background: var(--paper); color: var(--ink); }
+  & #dock #new { color: var(--ink); }
+  & #dock button:active, & #dock button[aria-expanded=true] { background: var(--ink); color: var(--paper); transform: none; }
+
+  /* the desktop: a fine dither */
+  & #backdrop { background: repeating-conic-gradient(var(--ink) 0 25%, transparent 0 50%) 0 0 / 4px 4px; opacity: .16; }
+  & #backdrop .glow { display: none; }
+  & .bc-status { background: var(--paper); width: max-content; margin-inline: auto; padding: 0 10px; font-weight: 700; }
+
+  & #settings h2 { color: var(--ink); border-bottom: 6px double var(--ink); }
+  & .rating, & .picker, & .segments, & .segments button { border-radius: 0; border: 2px solid var(--ink); box-shadow: none; }
+  & .segments { padding: 0; gap: 0; } & .segments button { border-width: 0; color: var(--ink); }
+  & .segments button[aria-checked=true] { background: var(--ink); color: var(--paper); }
+  & .rating em, & .rating span { color: var(--ink); }
+  & #settings input[type=checkbox] { width: 24px; height: 24px; border-radius: 0; border: 2px solid var(--ink); background: var(--paper); }
+  & #settings input[type=checkbox]:checked { background: linear-gradient(45deg, transparent 45%, var(--ink) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--ink) 45% 55%, transparent 55%), var(--paper); }
+  & #settings input[type=range]::-webkit-slider-runnable-track { background: var(--ink); height: 2px; }
+  & #settings input[type=range]::-webkit-slider-thumb { border-radius: 0; background: var(--paper); border: 2px solid var(--ink); margin-top: -10px; }
+  & .sheet, & .bc-promo, & .lobby .box { border: 2px solid var(--ink); border-radius: 0; box-shadow: 0 0 0 4px var(--paper), 0 0 0 6px var(--ink); }
+  & .sheet-grip { display: none; }
+  & .sheet-row { border: 0; border-radius: 0; box-shadow: none; } & .sheet-row.on, & .sheet-row:hover { background: var(--ink); color: var(--paper); }
+  & .sheet-row.on small, & .sheet-row:hover small, & .sheet-row.on .sheet-tick { color: var(--paper); }
+  & .lobby input, & .lobby textarea { border-radius: 0; border: 2px solid var(--ink); }
+  & .bc-banner b, & .bc-banner i { font-family: 'Monaco', 'Cascadia Mono', 'Consolas', monospace; color: #fff; text-shadow: none; -webkit-text-stroke: 0; background: #000; width: max-content; max-width: 100%; margin-inline: auto; padding: 2px 8px; letter-spacing: 0; }
+  & .bc-banner b { font-size: clamp(18px, 5vw, 32px); }
+  & .cine-panel { border-radius: 0; border: 2px solid #fff; background: #000; }
+  & .cine-panel b { font-family: 'Monaco', 'Consolas', monospace; color: #fff; letter-spacing: 0; }
+  & .cine-actions button { background: #000; color: #fff; border-color: #fff; box-shadow: 2px 2px 0 #fff; border-radius: 8px; }
+}

@@ -1,0 +1,44 @@
+/* Rams: after Dieter Rams' work for Braun. Bone or graphite, hairlines, small quiet type, round keys,
+   one orange thing at a time, and a speaker grille of punched dots. Nothing decorates. */
+:root[data-style=rams] {
+  --bg: #1c1d1c; --surface: #262725; --raised: #31322f; --line: #454641; --text: #e9e7e0; --muted: #98988f; --accent: #f26a1b; --accent-fill: #d9560b; --title: #e9e7e0; --lead-tint: var(--accent);
+  &[data-theme=light] { --bg: #e6e3da; --surface: #f1efe8; --raised: #dad6cb; --line: #bdb9ad; --text: #222320; --muted: #6b6a62; --accent: #d9560b; --accent-fill: #c94d05; --title: #222320; }
+
+  & body { font-family: 'Helvetica Neue', Helvetica, Arial, Roboto, sans-serif; }
+  & button { border-radius: 999px; font-weight: 500; }
+  & #bar { justify-content: flex-start; gap: 10px; padding: 14px 6px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+  & #bar .mark { width: 22px; height: 22px; } & #bar .mark rect { fill: none; } & #bar .mark path { fill: var(--text); } & #bar .mark .drop { fill: var(--accent); }
+  & #bar h1 { font: 500 19px/1 'Helvetica Neue', Helvetica, Arial, sans-serif; text-transform: lowercase; letter-spacing: -.02em; text-align: left; }
+
+  & .bc-wrap, & .bcp-wrap { border: 1px solid var(--line); border-radius: 4px; }
+  & #balance { height: 2px; border-radius: 0; }
+
+  & .bc-strip { background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 0 2px; }
+  & .bc-strip .sw { border-radius: 50%; width: 34px; height: 34px; border: 1px solid var(--line); }
+  & .bc-strip .nm { font-weight: 500; }
+  & .bc-strip::after { content: ''; width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--raised); border: 1px solid var(--line); }
+  & .bc-strip.turn-on::after { background: var(--accent); border-color: var(--accent); }
+  & .bc-strip.winner::after { background: #4f9a4a; border-color: #4f9a4a; }
+  & .bc-strip .clk { background: none; font-weight: 300; font-size: 24px; }
+  & .bc-strip .clk.low { color: var(--accent); }
+
+  & button.step { background: var(--surface); }
+  & #live { background: var(--accent-fill); }
+  & #dock { background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 10px 0 0; }
+  & #dock button { background: none; font-size: 11px; font-weight: 400; text-transform: lowercase; gap: 6px; }
+  & #dock button:hover { background: none; }
+  & #dock button svg { box-sizing: content-box; width: 20px; height: 20px; padding: 12px; border-radius: 50%; background: var(--surface); border: 1px solid var(--line); stroke: var(--text); stroke-width: 1.5; }
+  & #dock #new { color: var(--text); } & #dock #new svg { background: var(--accent-fill); border-color: var(--accent-fill); stroke: #fff; }
+  & #dock button:active svg { background: var(--raised); }
+  & #dock button[aria-expanded=true] { background: none; color: var(--accent); } & #dock button[aria-expanded=true] svg { border-color: var(--accent); }
+
+  /* the grille */
+  & #backdrop::after { content: ''; position: absolute; left: 50%; bottom: 74px; width: 168px; height: 84px; margin-left: -84px; opacity: .45;
+    background: radial-gradient(circle, var(--muted) 0 2.5px, transparent 3px) 0 0 / 12px 12px; }
+
+  & #settings h2 { text-transform: lowercase; letter-spacing: 0; font-size: 14px; color: var(--text); }
+  & .rating, & .picker, & .segments { border-radius: 4px; } & .segments button { border-radius: 2px; }
+  & .sheet, & .bc-promo, & .lobby .box { border-radius: 8px 8px 0 0; box-shadow: none; }
+  & .sheet-row { border-radius: 0; border-bottom: 1px solid var(--line); } & .sheet-row.on { border-color: var(--accent); }
+  & .bc-banner, & .cine-panel b { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: -.01em; }
+}

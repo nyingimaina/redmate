@@ -1,0 +1,51 @@
+/* Vignelli: after Massimo Vignelli's New York transit signage. A black sign band, Helvetica set tight
+   and heavy, hard rules, square corners, and solid route-colour discs. A strict grid, no shadows. */
+:root[data-style=vignelli] {
+  --bg: #111111; --surface: #1c1c1c; --raised: #2b2b2b; --line: #4a4a4a; --text: #ffffff; --muted: #a8a8a8; --accent: #ee352e; --accent-fill: #d4251f; --title: #ffffff; --lead-tint: var(--accent);
+  --band: #000000; --rule: #ffffff;
+  &[data-theme=light] { --bg: #ffffff; --surface: #ffffff; --raised: #e9e9e9; --line: #111111; --text: #111111; --muted: #5c5c5c; --accent: #d4251f; --accent-fill: #d4251f; --title: #111111; --rule: #111111; }
+
+  & body { font-family: 'Helvetica Neue', Helvetica, 'TeX Gyre Heros', Arial, Roboto, sans-serif; }
+  & button { border-radius: 0; font-weight: 700; border: 0; }
+  & #bar { justify-content: flex-start; background: var(--band); border-top: 4px solid #fff; border-bottom: 8px solid var(--accent); padding: 10px 14px 12px; gap: 12px; margin-bottom: 4px; }
+  & #bar .mark { width: 34px; height: 34px; } & #bar .mark rect { fill: #fff; rx: 54px; } & #bar .mark path { fill: #000; } & #bar .mark .drop { fill: #d4251f; }
+  & #bar h1 { color: #fff; font: 700 clamp(24px, 7.4vw, 32px)/1 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: -.035em; text-align: left; }
+
+  & .bc-wrap, & .bcp-wrap { border: 0; border-radius: 0; outline: 2px solid var(--rule); outline-offset: 2px; }
+  & #balance { height: 8px; border-radius: 0; }
+
+  & .bc-strip { border: 0; border-top: 6px solid var(--rule); border-radius: 0; background: var(--surface); padding: 0 8px 0 2px; }
+  & .bc-strip .sw { border-radius: 50%; border: 2px solid var(--rule); width: 36px; height: 36px; }
+  & .bc-strip .nm { font-size: 19px; letter-spacing: -.02em; }
+  & .bc-strip.turn-on { background: var(--accent-fill); border-color: var(--accent-fill); box-shadow: none; color: #fff; padding-left: 8px; }
+  & .bc-strip.turn-on .lead { color: #fff; }
+  & .bc-strip.winner { background: #00933c; border-color: #00933c; box-shadow: none; color: #fff; padding-left: 8px; }
+  & .bc-strip .clk { border-radius: 0; background: #000; color: #fff; }
+  & .bc-strip .clk.low { background: #fccc0a; color: #000; }
+
+  & button.step { border-radius: 50%; min-width: 32px; width: 32px; padding: 0 0 3px; background: var(--rule); color: var(--bg); }
+  & #live { border-radius: 0; background: var(--accent-fill); color: #fff; }
+
+  & #dock { background: var(--band); border: 0; border-top: 2px solid #fff; border-radius: 0; gap: 0; padding: 8px 0 4px; }
+  & #dock button { border-radius: 0; color: #fff; gap: 5px; font-size: 12px; }
+  & #dock button:hover { background: none; color: #fff; }
+  & #dock button svg { box-sizing: content-box; width: 19px; height: 19px; padding: 9px; border-radius: 50%; stroke: #fff; stroke-width: 2.4; stroke-linecap: square; }
+  & #dock #new { color: #fff; } & #dock #new svg { background: #d4251f; } & #dock #friend svg { background: #0039a6; } & #dock #resign svg { background: #00933c; }
+  & #dock #movesbtn svg { background: #c65a0c; } & #dock #gear svg { background: #6d6e71; }
+  & #dock button[aria-expanded=true] { background: #fff; color: #000; }
+
+  & .bc-frame::before { content: ''; position: absolute; z-index: -1; left: 0; right: 0; bottom: 90px; height: 3px; background: var(--rule); box-shadow: 0 10px 0 var(--accent); opacity: .5; pointer-events: none; }
+
+  & #settings h2 { font-size: 20px; letter-spacing: -.02em; text-transform: none; color: var(--text); border: 0; border-top: 6px solid var(--rule); padding: 6px 0 0; }
+  & .rating, & .picker, & .segments, & .segments button, & .lobby input, & .lobby textarea { border-radius: 0; }
+  & .picker, & .segments { border: 2px solid var(--rule); }
+  & #settings input[type=checkbox] { border-radius: 0; background-image: linear-gradient(var(--muted), var(--muted)); background-size: 20px 20px; background-position: 3px 50%; }
+  & #settings input[type=checkbox]:checked { background-image: linear-gradient(#fff, #fff); background-position: 21px 50%; }
+  & .sheet, & .bc-promo, & .lobby .box { border: 0; border-top: 8px solid var(--accent); border-radius: 0; box-shadow: none; }
+  & .sheet-grip { display: none; }
+  & .sheet-row { border: 0; border-top: 1px solid var(--line); border-radius: 0; } & .sheet-row.on { background: var(--accent-fill); color: #fff; }
+  & .sheet-row.on small, & .sheet-row.on .sheet-tick { color: #fff; }
+  & .bc-banner, & .cine-panel b { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-weight: 800; letter-spacing: -.03em; }
+  & .cine-panel { border-radius: 0; border: 0; border-top: 8px solid #d4251f; }
+  & .cine-panel b { color: #fff; } & .cine-actions button { border-radius: 0; }
+}
