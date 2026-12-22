@@ -9,6 +9,9 @@
   <div id="app"></div>
   <!-- Staging area: these nodes are moved into the zest layout by src/ui/shell.tsx. -->
   <div id="stage" hidden>
+    <div id="backdrop" aria-hidden="true">
+      <i class="glow top"></i><i class="glow bottom"></i>
+    </div>
     <div id="bar">
       <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><path d="M14.7 5h2.6v2.6H20v2.6h-2.7v2.3c3.6-1.6 8 .5 8 4.6 0 2.3-1.6 4.1-3.300 5.6l.9 2.8H9.1l.9-2.8c-1.7-1.5-3.3-3.3-3.3-5.6 0-4.1 4.4-6.200 8-4.600v-2.300H12V7.600h2.700zM9 27h14v2H9z"/></svg>
       <h1 id="title">%GAME_NAME%</h1>
@@ -23,6 +26,7 @@
     <div id="strip-top"></div>
     <div id="boardbox">
       <div id="game"></div>
+      <div id="balance" role="img"><i></i></div>
       <button id="prev" type="button" class="step" aria-label="Previous move" title="Previous move" disabled>&#8249;</button>
       <button id="live" type="button" class="step" hidden></button>
       <button id="next" type="button" class="step" aria-label="Next move" title="Next move" disabled>&#8250;</button>
@@ -60,6 +64,8 @@
         <label>Renderer
           <select id="renderer"><option value="dom">DOM</option><option value="pixi">Pixi (2D tokens)</option><option value="rig">Pixi (2D soldiers)</option></select>
         </label>
+        <label class="chk" title="A tone behind the board that leans towards whoever is ahead"><input type="checkbox" id="scenery" checked /> Backdrop</label>
+        <label class="chk" title="A rough guide from material and king safety"><input type="checkbox" id="ahead" checked /> Show who is ahead</label>
         <label>Gore
           <select id="gore" data-ui="segments"><option value="full">Full</option><option value="cartoon">Cartoon</option><option value="off">Off</option></select>
         </label>

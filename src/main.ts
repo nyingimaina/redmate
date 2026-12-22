@@ -1,4 +1,5 @@
 import './style.css'
+import { advantage } from './core/advantage'
 import { applyTheme, BOARDS, type Board, type Mode } from './ui/theme'
 import { dress, sheet } from './ui/sheet'
 import { AI_RATINGS, games, LEVEL_RUNG, NEW_RATING, provisional, rate, type Rating } from './core/rating'
@@ -34,6 +35,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 document.title = GAME_NAME
 mountShell() // moves the bar, board and settings form into the zest layout (ids and nodes are preserved)
+document.querySelector('.bc-frame')!.appendChild($('backdrop'))
 const strips = new Strips($('strip-top'), $('strip-bot'))
 $('title').textContent = GAME_NAME
 
@@ -116,7 +118,26 @@ const addMove = (san: string, captured: boolean) => {
 // ---- stepping back through the game. The game itself carries on; only the board shows the past. ----
 let at: number | undefined // plies shown, while looking back
 const pliesOf = () => (game?.log.filter((e) => e.kind === 'ply') ?? []) as PlyEvent[]
+// ---- who is ahead: the backdrop leans that way, and the bar under the board says it without colour mood.
+function showBalance(winner?: Color | 'draw') {
+  const plies = pliesOf().slice(0, at)
+  const last = plies[plies.length - 1]
+  const score = winner ? (winner === 'draw' ? 0 : winner === 'w' ? 1 : -1) : last ? advantage(last.boardAfter, plies) : 0
+  const shown = $<HTMLInputElement>('ahead').checked
+  const bottom = shown ? (mine === 'w' ? score : -score) : 0 // towards the player at the bottom
+  const root = document.documentElement.style
+  root.setProperty('--lead-bottom', String(Math.max(0, bottom)))
+  root.setProperty('--lead-top', String(Math.max(0, -bottom)))
+  $('balance').hidden = !shown
+  $('balance').dataset.near = mine
+  $('balance').style.setProperty('--white', `${50 + score * 46}%`)
+  $('balance').setAttribute('aria-label', Math.abs(score) < 0.12 ? 'Level' : `${score > 0 ? 'White' : 'Black'} is ahead`)
+  $('backdrop').classList.toggle('check', !!last?.check && !winner)
+  $('backdrop').hidden = !$<HTMLInputElement>('scenery').checked
+}
+for (const id of ['ahead', 'scenery']) $(id).addEventListener('change', () => showBalance())
 function stepButtons() {
+  showBalance()
   const total = pliesOf().length
   $<HTMLButtonElement>('prev').disabled = !total || at === 0
   $<HTMLButtonElement>('next').disabled = at === undefined
@@ -155,7 +176,7 @@ let currentRenderer: RendererKind | undefined
 const sfx = new Sfx(RECIPES)
 const music = new Music()
 // The settings not saved elsewhere. Restored here, before anything reads them.
-for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine']) {
+for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead']) {
   const el = $<HTMLInputElement | HTMLSelectElement>(id), key = `bc:set:${id}`
   const box = el instanceof HTMLInputElement
   const kept = localStorage.getItem(key)
@@ -236,6 +257,7 @@ function applySettings(p: StyledPresenter) {
       const w = Number(wn) || 0, b = Number(bn) || 0
       at = undefined
       stepButtons()
+      showBalance(res)
       strips.over(res)
       alerts.calm()
       if (against !== undefined) {

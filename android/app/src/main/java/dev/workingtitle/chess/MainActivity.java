@@ -37,7 +37,7 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void set(boolean light) {
             runOnUiThread(() -> {
-                int colour = Color.parseColor(light ? "#f4efe8" : "#12090b"); // --bg in style.css
+                int colour = Color.parseColor(light ? "#ffffff" : "#161616"); // --bg in style.css
                 getWindow().setStatusBarColor(colour);
                 getWindow().setNavigationBarColor(colour);
                 getWindow().getDecorView().setBackgroundColor(colour);

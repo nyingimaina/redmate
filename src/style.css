@@ -9,7 +9,7 @@ button { cursor: pointer; background: var(--accent-fill); color: #fff4ea; border
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hint { font-size: 12px; opacity: .6; }
 
-.bc-wrap { position: relative; width: 100%; aspect-ratio: 1; border: 4px solid var(--frame); border-radius: 4px; box-shadow: 0 0 30px rgba(0,0,0,.45); user-select: none; touch-action: manipulation; }
+.bc-wrap { position: relative; width: 100%; aspect-ratio: 1; border: 2px solid var(--frame); border-radius: 10px; overflow: hidden; user-select: none; touch-action: manipulation; }
 .bc-board { position: absolute; inset: 0; display: grid; grid-template: repeat(8, 1fr) / repeat(8, 1fr); }
 .bc-sq.light { background: var(--sq-light); } .bc-sq.dark { background: var(--sq-dark); }
 .bc-sq.last { box-shadow: inset 0 0 0 100px rgba(255, 200, 0, .25); }
@@ -41,7 +41,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .bc-decal { opacity: 0; }
 
 /* Pixi renderer */
-.bcp-wrap { position: relative; width: 100%; aspect-ratio: 1; border: 4px solid var(--frame); border-radius: 4px; box-shadow: 0 0 30px rgba(0,0,0,.45); overflow: hidden; background: #2a1b17; user-select: none; touch-action: manipulation; }
+.bcp-wrap { position: relative; width: 100%; aspect-ratio: 1; border: 2px solid var(--frame); border-radius: 10px; overflow: hidden; overflow: hidden; background: #2a1b17; user-select: none; touch-action: manipulation; }
 .bcp-wrap canvas { display: block; }
 
 /* Promotion picker */
@@ -103,7 +103,7 @@ button.step:disabled { opacity: .35; cursor: default; }
 
 /* Action dock: thumb-height targets with a word under each icon */
 .bc-dockbox { width: 100%; flex: none; display: flex; justify-content: center; padding-top: 8px; }
-#dock { width: min(520px, 100%); display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+#dock { width: min(520px, 100%); display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; }
 #dock button { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; min-height: 52px; padding: 7px 2px 5px; background: none; border: 0; border-radius: 16px; color: var(--muted); font-size: 11px; font-weight: 600; transition: background .15s, color .15s, transform .1s; }
 #dock button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #dock button:hover { background: var(--raised); color: var(--text); }
@@ -115,13 +115,13 @@ button.step:disabled { opacity: .35; cursor: default; }
 /* Player cards */
 .bc-strip { display: flex; align-items: center; gap: 12px; height: var(--strip-h); padding: 0 12px 0 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; min-width: 0; overflow: hidden; transition: border-color .2s, box-shadow .2s; }
 .bc-strip .sw { width: 38px; height: 38px; border-radius: 12px; flex: none; display: grid; place-items: center; font: 22px/1 'Segoe UI Symbol','Noto Sans Symbols 2','Apple Symbols',serif; }
-.bc-strip .sw.white { background: #f6ecd8; color: #2a1b17; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); } .bc-strip .sw.black { background: #241317; color: #f6ecd8; box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+.bc-strip .sw.white { background: #f6ecd8; color: #2a1b17; } .bc-strip .sw.black { background: #241317; color: #f6ecd8; border: 1px solid var(--line); }
 .bc-strip .who { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; flex: 1; }
 .bc-strip .nm { font-weight: 700; font-size: 15px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bc-strip .sub { display: flex; align-items: center; gap: 10px; height: 18px; min-width: 0; }
 .bc-strip .sub:has(.caps:empty):has(.lead:empty) { display: none; }
-.bc-strip.turn-on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 4px 16px rgba(176, 24, 38, .28); }
-.bc-strip.winner { border-color: #e0a800; box-shadow: 0 0 0 1px #e0a800, 0 4px 18px rgba(255, 196, 0, .35); }
+.bc-strip.turn-on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.bc-strip.winner { border-color: #e0a800; box-shadow: 0 0 0 1px #e0a800; }
 .bc-strip .caps { display: flex; align-items: center; min-width: 0; overflow: hidden; }
 .bc-strip .cap { font-size: 18px; line-height: 1; margin-right: -6px; font-family: 'Segoe UI Symbol','Noto Sans Symbols 2','Apple Symbols',serif; }
 .bc-strip .cap.white { color: #fff4e0; text-shadow: 0 0 1px #000, 0 0 2px #000; }
@@ -186,14 +186,14 @@ button.step:disabled { opacity: .35; cursor: default; }
 .picker::after { content: ''; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); flex: none; }
 .segments { display: flex; padding: 3px; gap: 3px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line); margin-left: auto; }
 .segments button { background: none; border: 0; color: var(--muted); border-radius: 9px; padding: 7px 11px; font-size: 14px; }
-.segments button[aria-checked=true] { background: var(--accent-fill); color: #fff4ea; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.segments button[aria-checked=true] { background: var(--accent-fill); color: #fff4ea; }
 /* switches: the checkbox itself, restyled, so labels and keyboard keep working */
 #settings label.chk { flex-wrap: wrap; justify-content: flex-start; }
 #settings input[type=checkbox] { appearance: none; order: 3; margin: 0 0 0 auto; width: 46px; height: 28px; border-radius: 14px; flex: none; cursor: pointer; background: var(--raised) radial-gradient(circle, var(--muted) 0 9px, transparent 10px) 2px 50% / 22px 22px no-repeat; border: 1px solid var(--line); transition: background-position .18s, background-color .18s; }
 #settings input[type=checkbox]:checked { background-color: var(--accent-fill); background-image: radial-gradient(circle, #fff 0 9px, transparent 10px); background-position: 20px 50%; border-color: var(--accent); }
 #settings input[type=range] { order: 4; flex: 1 0 100%; height: 28px; margin: 0; appearance: none; background: none; }
 #settings input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line); }
-#settings input[type=range]::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+#settings input[type=range]::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; }
 .rating { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 10px 14px; border-radius: 14px; background: var(--raised); border: 1px solid var(--line); }
 .rating strong { font-size: 30px; color: var(--title); font-variant-numeric: tabular-nums; }
 .rating span { font-size: 13px; color: var(--muted); }
@@ -229,3 +229,61 @@ button.step:disabled { opacity: .35; cursor: default; }
 @keyframes rise { from { transform: translateY(100%) } }
 @keyframes fade { from { opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { .sheet-back, .bc-promo-back, .lobby, .sheet, .bc-promo, .lobby .box { animation: none; } }
+
+/* ---- behind the board: flat tone only. The half belonging to whoever is ahead takes a deeper block of it. ---- */
+.bc-frame { position: relative; isolation: isolate; }
+#backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+#backdrop .glow { position: absolute; left: 0; right: 0; height: 50%; background: var(--sq-dark); transition: opacity 1.2s ease; }
+#backdrop .glow.top { top: 0; opacity: calc(var(--lead-top, 0) * .28); }
+#backdrop .glow.bottom { bottom: 0; opacity: calc(var(--lead-bottom, 0) * .28); }
+#backdrop.check .glow { background: var(--accent); }
+/* the advantage bar: ivory is White's share, ebony is Black's, on the side each player sits */
+#balance { position: absolute; left: 4px; right: 4px; bottom: 34px; height: 4px; border-radius: 2px; overflow: hidden; background: #3a2a2e; }
+#balance i { position: absolute; top: 0; bottom: 0; left: 0; width: var(--white, 50%); background: #f1e3c4; transition: width .8s ease; }
+#balance[data-near=b] i { left: auto; right: 0; }
+#balance::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { #backdrop .glow, #balance i { transition: none; } }
+
+/* ---- the house style: Swiss editorial. Square edges, hairline rules, one accent, no depth effects. ---- */
+:root { --bg: #161616; --surface: #161616; --raised: #262626; --line: #393939; --text: #f4f4f4; --muted: #a8a8a8; --title: #f4f4f4; --accent: #e0263a; --accent-fill: #c81e31; --glow: transparent; --lead-tint: var(--sq-dark); }
+:root[data-theme=light] { --bg: #ffffff; --surface: #ffffff; --raised: #f4f4f4; --line: #d6d6d6; --text: #161616; --muted: #5f5f5f; --title: #161616; --accent: #c81e31; --accent-fill: #c81e31; }
+body { font-family: 'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+button, .lobby input, .lobby textarea, .lobby .box, .sheet, .bc-promo, .bc-promo-btn, .sheet-row, .picker, .segments, .segments button, .rating, .bc-wrap, .bcp-wrap, .bc-strip, .bc-strip .sw, .bc-strip .clk, button.step, #dock, #dock button, .cine, .cine-panel, #bar .mark rect { border-radius: 0; rx: 0; }
+/* top bar: ranged left over a single rule */
+#bar { justify-content: flex-start; padding: 10px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+#bar .mark { width: 24px; height: 24px; }
+#bar h1 { font-weight: 600; font-size: clamp(20px, 6vw, 24px); letter-spacing: -.02em; text-align: left; }
+/* player rows: no cards, just rules; the side to move gets a solid accent edge */
+.bc-strip { background: none; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0 8px; }
+.bc-strip.turn-on { border-color: var(--line); box-shadow: inset 4px 0 0 var(--accent); padding-left: 12px; }
+.bc-strip.winner { box-shadow: inset 4px 0 0 #e0a800; padding-left: 12px; }
+.bc-strip .sw { width: 32px; height: 32px; }
+.bc-strip .nm { font-weight: 600; }
+.bc-strip .clk { background: none; padding: 0; font-weight: 400; font-size: 26px; }
+.bc-strip .clk.low { background: var(--accent-fill); padding: 0 8px; }
+/* action bar: a ruled row of equal cells */
+#dock { gap: 0; padding: 0; background: none; border: 0; border-top: 1px solid var(--line); }
+#dock button { border-top: 3px solid transparent; font-weight: 500; }
+#dock button + button { border-left: 1px solid var(--line); }
+#dock #new { color: var(--accent); }
+#dock button:active { transform: none; background: var(--raised); }
+#dock button[aria-expanded=true] { background: var(--raised); color: var(--text); border-top-color: var(--accent); }
+button.step { background: none; }
+#live { background: var(--accent-fill); }
+/* settings and sheets */
+#settings h2 { color: var(--text); font-size: 13px; letter-spacing: .02em; text-transform: none; border-bottom: 1px solid var(--text); }
+.rating { background: none; border: 0; padding: 0; }
+.rating strong { font-weight: 300; font-size: 44px; }
+.segments { padding: 0; gap: 0; background: none; border: 1px solid var(--line); }
+.picker { background: var(--raised); border: 0; border-bottom: 1px solid var(--muted); }
+.sheet, .bc-promo, .lobby .box { box-shadow: none; }
+.sheet-row { border: 0; border-bottom: 1px solid var(--line); }
+.sheet-row.on { box-shadow: inset 4px 0 0 var(--accent); }
+.sheet-title { font-weight: 600; }
+#settings input[type=checkbox] { border-radius: 14px; }
+
+.bc-frame > :has(> #bar) { width: 100%; display: flex; justify-content: center; }
+.bc-strip { position: relative; }
+.bc-strip .cap, .bc-strip .lead { display: inline-block; }
+.bc-confetti { position: absolute; width: 5px; height: 5px; margin: -2px 0 0 -2px; background: var(--accent); pointer-events: none; opacity: 0; }
+.bc-confetti:nth-of-type(even) { background: #e0a800; }

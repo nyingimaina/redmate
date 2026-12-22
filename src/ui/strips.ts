@@ -38,6 +38,31 @@ export class Strips {
     this.board = ev.boardAfter
     this.turn = ev.mover === 'w' ? 'b' : 'w'
     this.render()
+    if (ev.captured) this.cheer(ev.mover, ev.captured.piece.type)
+  }
+
+  /** A piece has just been taken: it lands in the taker's row with a flourish, timed to follow the blow. */
+  private cheer(taker: Color, type: PieceType) {
+    if (document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const row = [this.top, this.bottom].find((el) => el.dataset.side === taker)
+    const got = Array.from(row?.querySelectorAll<HTMLElement>('.cap') ?? []).filter((c) => c.textContent === GLYPH[type] + '\uFE0E').pop()
+    if (!row || !got) return
+    const delay = 650
+    got.animate([{ transform: 'translateY(-14px) scale(3.2)', opacity: 0 }, { transform: 'translateY(0) scale(.85)', opacity: 1, offset: 0.7 }, { transform: 'scale(1)', opacity: 1 }], { duration: 520, delay, easing: 'ease-out', fill: 'backwards' })
+    row.querySelector('.lead')!.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.7)' }, { transform: 'scale(1)' }], { duration: 420, delay: delay + 200 })
+    row.animate([{ backgroundColor: 'transparent' }, { backgroundColor: 'color-mix(in srgb, var(--accent) 26%, transparent)', offset: 0.3 }, { backgroundColor: 'transparent' }], { duration: 900, delay })
+    // a small flat burst around the new trophy
+    const box = row.getBoundingClientRect(), at = got.getBoundingClientRect()
+    for (let i = 0; i < 10; i++) {
+      const bit = document.createElement('i')
+      bit.className = 'bc-confetti'
+      bit.style.left = `${at.left - box.left + at.width / 2}px`
+      bit.style.top = `${at.top - box.top + at.height / 2}px`
+      row.appendChild(bit)
+      const angle = (i / 10) * Math.PI * 2, far = 18 + (i % 3) * 9
+      bit.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${Math.cos(angle) * far * 2}px,${Math.sin(angle) * far}px) scale(.3)`, opacity: 0 }], { duration: 600, delay: delay + 320, easing: 'ease-out', fill: 'both' })
+        .finished.then(() => bit.remove(), () => bit.remove())
+    }
   }
 
   over(result: Color | 'draw') {
