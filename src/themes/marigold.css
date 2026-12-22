@@ -1,0 +1,66 @@
+/* Marigold: a printed tournament poster. Warm flat colour, ink outlines, offset "print" shadows,
+   a geometric textile print behind the board, and things that give when pressed. No gradients. */
+:root[data-style=marigold] {
+  --bg: #1d1440; --surface: #2b2059; --raised: #3a2d70; --line: #0d0725; --text: #fff3dc; --muted: #c2b7e6; --accent: #ff6b45; --accent-fill: #d9481f; --title: #ffc233;
+  --pop: #ffc233; --ink: #0d0725; --teal: #2fb3a5; --lead-tint: var(--pop);
+  &[data-theme=light] { --bg: #fff1d6; --surface: #fffaf0; --raised: #ffe4ad; --line: #2b1d4f; --text: #2b1d4f; --muted: #6a5b8c; --accent: #d9481f; --accent-fill: #d9481f; --title: #2b1d4f; --ink: #2b1d4f; --teal: #0f8b7f; }
+
+  & body { font-family: 'Avenir Next', 'Segoe UI Variable Text', 'Segoe UI', Roboto, system-ui, sans-serif; }
+  & button { font-weight: 700; border-radius: 14px; border: 2px solid var(--ink); }
+
+  /* the name, as a poster headline */
+  & #bar { justify-content: center; gap: 12px; padding: 12px 0 10px; }
+  & #bar .mark { width: 40px; height: 40px; transform: rotate(-8deg); }
+  & #bar .mark rect { fill: var(--pop); rx: 16px; stroke: var(--ink); stroke-width: 2px; }
+  & #bar .mark path { fill: #2b1d4f; }
+  & #bar h1 { flex: 0 1 auto; font: 900 clamp(25px, 8vw, 34px)/1 'Roboto Condensed', 'Bahnschrift', 'sans-serif-condensed', 'Arial Narrow', sans-serif; font-stretch: condensed; text-transform: uppercase; letter-spacing: .01em; color: var(--title); text-shadow: 3px 3px 0 var(--accent); }
+
+  & .bc-wrap, & .bcp-wrap { border: 3px solid var(--ink); border-radius: 12px; box-shadow: 6px 6px 0 var(--pop); }
+  & .bc-wrap.reviewing { border-style: dashed; }
+  & #balance { height: 6px; border-radius: 3px; }
+
+  /* players: chunky cards; whoever is to move is lit marigold and their king hops */
+  & .bc-strip { border: 2px solid var(--ink); border-radius: 18px; box-shadow: 4px 4px 0 var(--ink); transition: background .25s, transform .25s; }
+  & .bc-strip .sw { width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--ink); }
+  & .bc-strip .nm { font-weight: 800; }
+  & .bc-strip.turn-on { background: var(--pop); color: #2b1d4f; border-color: var(--ink); box-shadow: 4px 4px 0 var(--accent); }
+  & .bc-strip.turn-on .lead { color: #2b1d4f; }
+  & .bc-strip.turn-on .sw { animation: hop 1.6s ease-in-out infinite; }
+  & .bc-strip.winner { background: var(--teal); color: #fff; box-shadow: 4px 4px 0 var(--pop); }
+  & .bc-strip .clk { background: var(--surface); color: var(--text); border: 2px solid var(--ink); border-radius: 12px; font-weight: 900; }
+  & .bc-strip .clk.low { background: var(--accent-fill); color: #fff; }
+
+  & button.step { border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); }
+  & #live { background: var(--accent-fill); }
+
+  /* actions: stickers that press flat */
+  & #dock { gap: 8px; padding: 0 4px 6px; background: none; border: 0; }
+  & #dock button { background: var(--surface); color: var(--text); border: 2px solid var(--ink); border-radius: 18px; box-shadow: 0 5px 0 var(--ink); transition: transform .12s cubic-bezier(.3,2,.6,1), box-shadow .12s; }
+  & #dock button:active { transform: translateY(5px); box-shadow: 0 0 0 var(--ink); }
+  & #dock #new { background: var(--pop); color: #2b1d4f; }
+  & #dock #friend svg { stroke: var(--teal); } & #dock #resign svg { stroke: var(--accent); }
+  & #dock button[aria-expanded=true] { background: var(--accent-fill); color: #fff; }
+
+  /* behind the board: a sun and two bands of print */
+  & #backdrop::before, & #backdrop::after { content: ''; position: absolute; left: 0; right: 0; height: 120px; opacity: .2; background: var(--teal);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M0 24L12 4l12 20zM24 48l12-20 12 20z'/%3E%3Ccircle cx='36' cy='12' r='6'/%3E%3Cpath d='M2 34h20v4H2zM6 42h12v4H6z'/%3E%3C/svg%3E") repeat; }
+  & #backdrop::before { top: 0; mask-position: 0 0; -webkit-mask-position: 0 0; }
+  & #backdrop::after { bottom: 0; background: var(--accent); }
+  & .bc-frame::before { content: ''; position: absolute; z-index: -1; width: 260px; height: 260px; right: -90px; top: -90px; border-radius: 50%; background: var(--pop); opacity: .22; box-shadow: 0 0 0 22px color-mix(in srgb, var(--pop) 45%, transparent); pointer-events: none; }
+
+  /* settings and sheets */
+  & #settings h2 { align-self: flex-start; background: var(--pop); color: #2b1d4f; border: 2px solid var(--ink); border-radius: 999px; padding: 3px 14px; letter-spacing: .08em; }
+  & .rating { border: 2px solid var(--ink); border-radius: 18px; box-shadow: 4px 4px 0 var(--pop); }
+  & .picker { border: 2px solid var(--ink); background: var(--raised); }
+  & .segments { border: 2px solid var(--ink); }
+  & .segments button { border: 0; }
+  & #settings input[type=checkbox] { border: 2px solid var(--ink); }
+  & #settings input[type=checkbox]:checked { background-color: var(--teal); }
+  & .sheet, & .bc-promo, & .lobby .box { border: 3px solid var(--ink); border-bottom: 0; border-radius: 30px 30px 0 0; animation-timing-function: cubic-bezier(.2,1.4,.4,1); }
+  & .sheet-row { border: 2px solid transparent; }
+  & .sheet-row.on { background: var(--pop); color: #2b1d4f; border-color: var(--ink); }
+  & .sheet-row.on small, & .sheet-row.on .sheet-tick { color: #2b1d4f; }
+  & .sheet-title { font-weight: 900; font-size: 20px; }
+}
+@keyframes hop { 0%, 70%, 100% { transform: translateY(0) rotate(0) } 78% { transform: translateY(-6px) rotate(-10deg) } 86% { transform: translateY(0) rotate(7deg) } 93% { transform: translateY(-2px) } }
+@media (prefers-reduced-motion: reduce) { :root[data-style=marigold] .bc-strip .sw { animation: none !important; } }

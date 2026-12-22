@@ -35,9 +35,10 @@ public class MainActivity extends BridgeActivity {
 
     private class Bars {
         @JavascriptInterface
-        public void set(boolean light) {
+        public void set(boolean light, String bg) {
             runOnUiThread(() -> {
-                int colour = Color.parseColor(light ? "#ffffff" : "#161616"); // --bg in style.css
+                int colour;
+                try { colour = Color.parseColor(bg); } catch (IllegalArgumentException e) { return; } // the style's --bg
                 getWindow().setStatusBarColor(colour);
                 getWindow().setNavigationBarColor(colour);
                 getWindow().getDecorView().setBackgroundColor(colour);

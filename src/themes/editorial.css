@@ -1,0 +1,39 @@
+/* Editorial: square edges, hairline rules, one accent, no depth effects. */
+:root[data-style=editorial] {
+  & { --bg: #161616; --surface: #161616; --raised: #262626; --line: #393939; --text: #f4f4f4; --muted: #a8a8a8; --title: #f4f4f4; --accent: #e0263a; --accent-fill: #c81e31; --glow: transparent; --lead-tint: var(--sq-dark); }
+  &[data-theme=light] { --bg: #ffffff; --surface: #ffffff; --raised: #f4f4f4; --line: #d6d6d6; --text: #161616; --muted: #5f5f5f; --title: #161616; --accent: #c81e31; --accent-fill: #c81e31; }
+  & body { font-family: 'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+  & button, & .lobby input, & .lobby textarea, & .lobby .box, & .sheet, & .bc-promo, & .bc-promo-btn, & .sheet-row, & .picker, & .segments, & .segments button, & .rating, & .bc-wrap, & .bcp-wrap, & .bc-strip, & .bc-strip .sw, & .bc-strip .clk, & button.step, & #dock, & #dock button, & .cine, & .cine-panel, & #bar .mark rect { border-radius: 0; rx: 0; }
+  /* top bar: ranged left over a single rule */
+  & #bar { justify-content: flex-start; padding: 10px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+  & #bar .mark { width: 24px; height: 24px; }
+  & #bar h1 { font-weight: 600; font-size: clamp(20px, 6vw, 24px); letter-spacing: -.02em; text-align: left; }
+  /* player rows: no cards, just rules; the side to move gets a solid accent edge */
+  & .bc-strip { background: none; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0 8px; }
+  & .bc-strip.turn-on { border-color: var(--line); box-shadow: inset 4px 0 0 var(--accent); padding-left: 12px; }
+  & .bc-strip.winner { box-shadow: inset 4px 0 0 #e0a800; padding-left: 12px; }
+  & .bc-strip .sw { width: 32px; height: 32px; }
+  & .bc-strip .nm { font-weight: 600; }
+  & .bc-strip .clk { background: none; padding: 0; font-weight: 400; font-size: 26px; }
+  & .bc-strip .clk.low { background: var(--accent-fill); padding: 0 8px; }
+  /* action bar: a ruled row of equal cells */
+  & #dock { gap: 0; padding: 0; background: none; border: 0; border-top: 1px solid var(--line); }
+  & #dock button { border-top: 3px solid transparent; font-weight: 500; }
+  & #dock button + button { border-left: 1px solid var(--line); }
+  & #dock #new { color: var(--accent); }
+  & #dock button:active { transform: none; background: var(--raised); }
+  & #dock button[aria-expanded=true] { background: var(--raised); color: var(--text); border-top-color: var(--accent); }
+  & button.step { background: none; }
+  & #live { background: var(--accent-fill); }
+  /* settings and sheets */
+  & #settings h2 { color: var(--text); font-size: 13px; letter-spacing: .02em; text-transform: none; border-bottom: 1px solid var(--text); }
+  & .rating { background: none; border: 0; padding: 0; }
+  & .rating strong { font-weight: 300; font-size: 44px; }
+  & .segments { padding: 0; gap: 0; background: none; border: 1px solid var(--line); }
+  & .picker { background: var(--raised); border: 0; border-bottom: 1px solid var(--muted); }
+  & .sheet, & .bc-promo, & .lobby .box { box-shadow: none; }
+  & .sheet-row { border: 0; border-bottom: 1px solid var(--line); }
+  & .sheet-row.on { box-shadow: inset 4px 0 0 var(--accent); }
+  & .sheet-title { font-weight: 600; }
+  & #settings input[type=checkbox] { border-radius: 14px; }
+}

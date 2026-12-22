@@ -1,6 +1,6 @@
 import './style.css'
 import { advantage } from './core/advantage'
-import { applyTheme, BOARDS, type Board, type Mode } from './ui/theme'
+import { applyTheme, BOARDS, STYLES, type Board, type Mode, type StyleId } from './ui/theme'
 import { dress, sheet } from './ui/sheet'
 import { AI_RATINGS, games, LEVEL_RUNG, NEW_RATING, provisional, rate, type Rating } from './core/rating'
 import { mountShell } from './ui/shell'
@@ -67,10 +67,13 @@ function showRating() {
 showRating()
 
 // ---- appearance ----
+for (const [id, st] of Object.entries(STYLES)) $<HTMLSelectElement>('look').add(new Option(st.label, id))
+$<HTMLSelectElement>('board').add(new Option('Match style', 'match'))
 for (const [id, b] of Object.entries(BOARDS)) $<HTMLSelectElement>('board').add(new Option(b.label, id))
+$<HTMLSelectElement>('look').value = localStorage.getItem('bc:style') ?? 'marigold'
 $<HTMLSelectElement>('theme').value = localStorage.getItem('bc:theme') ?? 'system'
-$<HTMLSelectElement>('board').value = localStorage.getItem('bc:board') ?? 'wood'
-const paint = () => applyTheme($<HTMLSelectElement>('theme').value as Mode, $<HTMLSelectElement>('board').value as Board)
+$<HTMLSelectElement>('board').value = localStorage.getItem('bc:board') ?? 'match'
+const paint = () => applyTheme($<HTMLSelectElement>('theme').value as Mode, $<HTMLSelectElement>('board').value as Board, $<HTMLSelectElement>('look').value as StyleId)
 paint()
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint)
 
@@ -217,6 +220,11 @@ function syncAudio() {
   localStorage.setItem('bc:sound', JSON.stringify({ on: sfx.enabled, vol: Math.round(sfx.volume * 100), music: $<HTMLInputElement>('music').checked, mvol: Number($<HTMLInputElement>('mvol').value) }))
 }
 syncAudio()
+$<HTMLSelectElement>('look').addEventListener('change', () => {
+  localStorage.setItem('bc:style', $<HTMLSelectElement>('look').value)
+  paint()
+  if (currentRenderer !== 'dom') presenter?.setOrientation(mine)
+})
 $<HTMLSelectElement>('theme').addEventListener('change', () => { localStorage.setItem('bc:theme', $<HTMLSelectElement>('theme').value); paint() })
 $<HTMLSelectElement>('board').addEventListener('change', () => {
   localStorage.setItem('bc:board', $<HTMLSelectElement>('board').value)
