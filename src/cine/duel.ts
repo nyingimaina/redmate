@@ -80,10 +80,12 @@ export const smooth = (u: number) => u * u * (3 - 2 * u)
 export const ramp = (t: number, a: number, b: number) => clamp01((t - a) / (b - a))
 
 /** Scene-time lengths: how long the loser sways, the weapon takes to come out, and the tail. */
-const pace = (plan: DuelPlan) => (plan.short ? { daze: 1800, draw: 900, outro: 600 } : { daze: 4000, draw: 2000, outro: 900 })
+const pace = (plan: DuelPlan) => (plan.short ? { daze: 1800, draw: 1100, outro: 1300 } : { daze: 4000, draw: 2400, outro: 1900 })
 const FINISH = 3800
 const KILL = 1400 // within the finisher
 export const freezeOf = (plan: DuelPlan) => (plan.short ? 1000 : 1500)
+/** The winner starts dancing this long after the start of the finishing move. */
+export const DANCE = KILL + 1950
 /** A dazed king has almost nothing left. */
 const SLIVER = 0.08
 
@@ -297,19 +299,26 @@ export function cameraAt(d: Duel, t: number, idle = 0): Shot {
     ({ pos: [cx + Math.sin(angle) * r, height + raise, Math.cos(angle) * (r + raise * 2)], look: [cx, lookY + raise, 0], frozen, title })
   if (draw) { const u = smooth(ramp(w, 0, d.worldEnd)); return at(lerp(-0.2, 0.5, u), lerp(1.1, 2.3, u), lerp(4.2, 5, u), mid, lerp(1, 0.6, u)) }
   const loser = other(d.plan.winner), victim = a[loser].x
-  const near = sign(loser) * 0.5 // favour the loser's side
+  // Stay near side-on: further round and one king stands in front of the other.
+  const near = sign(loser) * 0.3 // favour the loser's side
   const long = !d.plan.short
   // Long version: drift in on the dazed king until there is no mistaking the state he is in.
-  if (w < d.drawAt) { const u = smooth(ramp(w, 0, d.drawAt)); return at(lerp(-near * 0.6, near * 0.3, u), 1.15, lerp(4.4, long ? 2.9 : 3.5, u), lerp(mid, victim, long ? lerp(0.3, 0.85, u) : 0.45), lerp(1.05, long ? 1.15 : 1.05, u)) }
+  if (w < d.drawAt) { const u = smooth(ramp(w, 0, d.drawAt)); return at(lerp(-near * 0.6, near * 0.3, u), 1.15, lerp(4.4, long ? 2.9 : 3.5, u), lerp(mid, victim, long ? lerp(0.2, 0.45, u) : 0.3), lerp(1.05, long ? 1.15 : 1.05, u)) }
   if (w < d.finishAt) { const u = smooth(ramp(w, d.drawAt, d.finishAt)); return at(-near * lerp(1.1, 0.7, u), lerp(long ? 0.55 : 0.8, long ? 0.9 : 1.1, u), long ? lerp(3.4, 3.7, u) : 3.5, lerp(mid, a[d.plan.winner].x, long ? 0.35 : 0.5), long ? 1.25 : 1.15) }
   const far = ranged(finisher(d.plan.finisher)) // keep both in frame when the shot crosses the gap
   const freezeFrom = realAt(d, d.killAt)
   if (t >= freezeFrom && t < freezeFrom + freezeOf(d.plan)) {
     const u = smooth((t - freezeFrom) / freezeOf(d.plan))
-    return at(lerp(near, -near * 2.2, u), 1.1 + 0.7 * Math.sin(Math.PI * u), 4 - 0.4 * Math.sin(Math.PI * u), lerp(mid, victim, far ? 0.3 : 0.6), 1.1, true)
+    return at(lerp(near, -near * 1.2, u), 1.1 + 0.5 * Math.sin(Math.PI * u), 4 - 0.4 * Math.sin(Math.PI * u), lerp(mid, victim, far ? 0.15 : 0.35), 1.1, true)
   }
   const k = w - d.finishAt
-  if (k < KILL + 1) { const u = smooth(ramp(k, 0, KILL)); return at(lerp(near * 0.5, near, u), lerp(0.9, 0.55, u), lerp(4, far ? 4.1 : 3.2, u), lerp(mid, victim, u * (far ? 0.15 : 0.6)), 0.95) }
+  if (k < KILL + 1) { const u = smooth(ramp(k, 0, KILL)); return at(lerp(near * 0.5, near, u), lerp(0.9, 0.55, u), lerp(4, far ? 4.1 : 3.2, u), lerp(mid, victim, u * (far ? 0.1 : 0.35)), 0.95) }
   const u = smooth(ramp(w, d.killAt + 600, d.worldEnd))
-  return at(lerp(near, -near, u), lerp(0.7, 2.7, u), lerp(3.4, 4.6, u), lerp(victim, mid, 0.4), lerp(1, 0.4, u))
+  const after = at(lerp(near, -near, u), lerp(0.7, 2.7, u), lerp(3.4, 4.6, u), lerp(victim, mid, 0.4), lerp(1, 0.4, u))
+  // Then in on the winner for the dance, from the front: no mistaking whose it is.
+  const v = smooth(ramp(k, DANCE - 250, DANCE + 450))
+  if (v <= 0) return after
+  const solo = at(-sign(d.plan.winner) * 0.6, 1.3, 3.1, a[d.plan.winner].x, 1.05)
+  const mix = (p: Vec3, q: Vec3): Vec3 => [lerp(p[0], q[0], v), lerp(p[1], q[1], v), lerp(p[2], q[2], v)]
+  return { ...after, pos: mix(after.pos, solo.pos), look: mix(after.look, solo.look) }
 }

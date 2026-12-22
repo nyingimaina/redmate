@@ -6,10 +6,10 @@ const ok = (c: boolean, m: string) => { console.log(`${c ? 'ok ' : 'FAIL'} - ${m
 const plan = (mode: Mode, seed: number, extra: Partial<DuelPlan> = {}): DuelPlan => ({ mode, winner: 'w', finisher: 'behead', dominance: 0.3, seed, left: { w: 0.7, b: 0.4 }, ...extra })
 
 const all = FINISHERS.flatMap((f) => (['w', 'b'] as const).map((winner) => buildDuel(plan('duel', 3, { finisher: f.id, winner }))))
-ok(all.every((d) => d.duration > 12_000 && d.duration < 14_000), `every full finish plays for about 13 s, plus the dive in and out (${(Math.min(...all.map((d) => d.duration)) / 1000).toFixed(1)}-${(Math.max(...all.map((d) => d.duration)) / 1000).toFixed(1)} s)`)
+ok(all.every((d) => d.duration > 14_000 && d.duration < 16_500), `every full finish plays for about 15 s, plus the dive in and out (${(Math.min(...all.map((d) => d.duration)) / 1000).toFixed(1)}-${(Math.max(...all.map((d) => d.duration)) / 1000).toFixed(1)} s)`)
 
 const short = FINISHERS.map((f) => buildDuel(plan('duel', 3, { finisher: f.id, short: true })))
-ok(short.every((d) => d.duration > 7_500 && d.duration < 9_500), 'the short ending keeps to about 8 s')
+ok(short.every((d) => d.duration > 8_000 && d.duration < 10_500), 'the short ending keeps to about 9 s')
 ok(all[0]!.drawAt >= 4000, 'the dazed king is on show for four seconds before anything else')
 
 let finite = true, armed = true, jump = 0, sways = 0

@@ -495,8 +495,10 @@ function marchOn(view: StyledPresenter) {
   marched = performance.now()
   if (quick || !$<HTMLInputElement>('entry').checked || $<HTMLInputElement>('skipall').checked || game!.log.length > 0 || matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const land = view.enter(entryDelay, DROP)
-  if (!hushed() && extras()) sfx.run(marching(ENTRY_LANDS, ENTRY_KINGS))
-  const now = () => { land(); sfx.stop() }
+  // The pieces are part of play, so they are heard on "Moves & captures" too.
+  let landed = false
+  if (!hushed()) void sfx.ready().then((ok) => { if (ok && !landed) sfx.run(marching(ENTRY_LANDS, ENTRY_KINGS)) })
+  const now = () => { landed = true; land(); sfx.stop() }
   $('game').addEventListener('pointerdown', now, { once: true, capture: true })
   setTimeout(() => $('game').removeEventListener('pointerdown', now, { capture: true }), ENTRY_KINGS + DROP)
 }

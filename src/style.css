@@ -149,7 +149,7 @@ button.step:disabled { opacity: .35; cursor: default; }
 .cine-life u { background: #fff4e0; transition: width .6s ease-in .25s; }
 .cine-life s { background: linear-gradient(#ffe46b, #f0a010 55%, #c26a00); transition: width .08s; }
 .cine-life.low s { background: linear-gradient(#ff6a5a, #d8001a 55%, #8a0010); }
-.cine-shout { position: absolute; left: 0; right: 0; top: 30%; text-align: center; opacity: 0; transform: scale(2); transition: opacity .12s, transform .18s ease-out; pointer-events: none; z-index: 2; font-family: Impact, 'Arial Black', sans-serif; text-transform: uppercase; font-size: clamp(30px, 8.4vw, 76px); letter-spacing: 3px; color: #ffd23f; text-shadow: 0 5px 0 #5a0008, 0 0 30px #d8001a; }
+.cine-shout { position: absolute; left: 0; right: 0; top: clamp(58px, 15%, 120px); text-align: center; opacity: 0; transform: scale(1.25); transition: opacity .2s, transform .2s ease-out; pointer-events: none; z-index: 2; font-family: Impact, 'Arial Black', sans-serif; text-transform: uppercase; font-size: clamp(18px, 4.6vw, 40px); letter-spacing: 3px; color: #ffd23f; text-shadow: 0 3px 0 #5a0008; }
 .cine-shout.on { opacity: 1; transform: scale(1); }
 .cine-life.sliver s { animation: sliver .42s steps(2) infinite; }
 @keyframes sliver { 50% { filter: brightness(2.4); } }

@@ -1,6 +1,7 @@
 // Realistic fighters: Microsoft Rocketbox bodies (MIT) driven live by Quaternius animation clips (CC0).
 // The two skeletons differ, so every frame each target bone takes the *world rotation change* of its
 // source bone, corrected for the different rest directions. No baked files; a frozen clock just holds.
+import { stepAt } from './dance'
 import * as THREE from 'three'
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -387,6 +388,12 @@ export class Human implements Performer {
     this.shot('Fixing_Kneeling', 0.4 / d, 'Idle_Loop', p * p * (3 - 2 * p))
   }
 
+  bounds(box: THREE.Box3) {
+    if (!this.weapon.visible) return
+    this.weapon.updateWorldMatrix(true, true)
+    box.expandByObject(this.weapon)
+  }
+
   point(at: BodyPoint) {
     return wpos(this.bone(POINT[at])!)
   }
@@ -484,6 +491,30 @@ export class Human implements Performer {
     const q = new THREE.Quaternion().setFromUnitVectors(have, dir.clone().normalize()).multiply(wquat(bone))
     bone.quaternion.copy(wquat(bone.parent!).invert().multiply(q))
     bone.updateWorldMatrix(false, true)
+  }
+
+  dance(weapon: WeaponId | undefined, s: number, amount: number) {
+    const step = stepAt(weapon, s)
+    const f = Math.sign(this.forward())
+    this.root.position.y += step.hop * amount
+    this.root.rotation.y += step.turn * amount
+    this.root.updateMatrixWorld(true)
+    this.turn('Spine2', step.sway * amount, 0, step.sway * 0.4 * amount)
+    this.turn('Head', -step.sway * 1.2 * amount, 0, 0)
+    const turned = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), step.turn * amount)
+    const ahead = new THREE.Vector3(f, 0, 0).applyQuaternion(turned)
+    for (const [side, dirs, out] of [['R', step.right, f], ['L', step.left, -f]] as const) {
+      const across = new THREE.Vector3(0, 0, out).applyQuaternion(turned)
+      const chain = [[`${side} UpperArm`, `${side} Forearm`], [`${side} Forearm`, `${side} Hand`]] as const
+      chain.forEach(([name, child], i) => {
+        const bone = this.bone(name)!, [forward, up, outward] = dirs[i]!
+        const now = wpos(this.bone(child)!).sub(wpos(bone)).normalize()
+        const want = ahead.clone().multiplyScalar(forward).addScaledVector(across, outward)
+        want.y += up
+        this.point_(bone, this.bone(child)!, now.lerp(want.normalize(), amount))
+      })
+    }
+    this.drape()
   }
 
   coil(amount: number) {

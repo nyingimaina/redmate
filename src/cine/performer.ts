@@ -16,6 +16,10 @@ export interface Performer {
   hitAt: Partial<Record<Act, number>>
   /** World position of a body point, in the current pose. */
   point(at: BodyPoint): THREE.Vector3
+  /** Grow `box` to take in whatever is in the hand, so the camera can keep it in frame. */
+  bounds?(box: THREE.Box3): void
+  /** The victory jig, `s` seconds in, eased in by `amount`. */
+  dance?(weapon: WeaponId | undefined, s: number, amount: number): void
   /** Swap to a finishing weapon, or back to the king's own. */
   arm(id?: WeaponId): void
   holding(shown: boolean): void

@@ -10,7 +10,8 @@ import type { BoardState, Color } from '../core/types'
 import { FOV, Tabletop } from './tabletop'
 import { canRecord, give, record } from './clip'
 import { simulate, type Fall, type V } from './ragdoll'
-import { SWING, actorsAt, buildDuel, cameraAt, freezeOf, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
+import { Stars } from './stars'
+import { DANCE, SWING, actorsAt, buildDuel, cameraAt, freezeOf, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
 import { BlockPerformer, disposeFighterMaterials } from './fighter'
 import { finisher, type FinisherDef } from './finishers'
 import { FinisherFx } from './fx'
@@ -58,6 +59,9 @@ export class CineScene {
   private kings: Record<Color, Performer>
   private contacts: Record<'duel' | 'finish', Record<Color, Partial<Record<Strike, { hit: number; tip: THREE.Vector3 }>>>> = { duel: { w: {}, b: {} }, finish: { w: {}, b: {} } }
   private severed: Severed[] = []
+  private stars = new Stars()
+  /** How far back the camera must stand, sampled over the whole scene, for the current shape of view. */
+  private fit?: { aspect: number; back: number[] }
   private debris: { mesh: THREE.Mesh; from: THREE.Vector3; vel: THREE.Vector3; at: number; spin: number }[] = []
   private def: FinisherDef
   private fx?: FinisherFx
@@ -110,6 +114,7 @@ export class CineScene {
     this.table = new Tabletop(spec.board, loser, sign(loser) * 0.9, spec.orientation)
     s.add(this.table.group)
     this.floor.position.set(this.table.middle.x, 0.006, this.table.middle.z)
+    s.add(this.stars.group)
     for (const c of SIDES) {
       this.kings[c].root.rotation.y = c === 'w' ? 0 : Math.PI
       s.add(this.kings[c].root)
@@ -229,6 +234,11 @@ export class CineScene {
       k.pose(a.pose)
       if (a.sway) k.sway(...a.sway)
       if (a.coil) k.coil(a.coil)
+      const dancing = spec.mode !== 'draw' && c === spec.winner ? ramp(w, duel.finishAt + DANCE, duel.finishAt + DANCE + 350) : 0
+      if (dancing > 0) {
+        k.holding(true) // thrown or not, there is something to dance with
+        k.dance?.(def.weapon, (w - duel.finishAt - DANCE) / 1000, dancing)
+      }
       k.root.visible = true
       k.tint(0, 0)
       this.shadows[c].visible = true
@@ -537,25 +547,86 @@ export class CineScene {
     e.needsUpdate = true
   }
 
+  /** The camera as directed, before making sure everyone is in the picture. */
+  private frame(t: number, idle: number, world: number) {
+    const shot = cameraAt(this.duel, t, idle)
+    const aspect = this.camera.aspect
+    const pull = Math.max(1, Math.pow(1.35 / aspect, 0.75)) // portrait phones: step back so both fit
+    const look = new THREE.Vector3(...shot.look)
+    // Follow him a little way over the side.
+    if (this.fall && this.fellOff && world > this.fall.start) look.y += Math.max(-1.1, Math.min(0, this.fall.at(world)[0]![1] * 0.5)) * (1 - ramp(world, this.duel.finishAt + DANCE - 250, this.duel.finishAt + DANCE + 450))
+    this.camera.position.set(...shot.pos).sub(look).multiplyScalar(pull).add(look)
+    this.camera.position.y = Math.max(0.35, this.camera.position.y) // stepping back from a low angle must not go under the floor
+    this.camera.lookAt(look)
+    this.camera.updateMatrixWorld()
+    return { shot, look }
+  }
+
+  /** How much further back this moment needs the camera for both kings and the weapon to be in frame. */
+  private shortfall(world: number) {
+    const points: THREE.Vector3[] = []
+    const solo = this.spec.mode !== 'draw' && world > this.duel.finishAt + DANCE // only the dancer matters now
+    for (const c of SIDES) {
+      if (solo && c !== this.spec.winner) continue
+      const k = this.kings[c], size = this.size[c]
+      const head = k.point('head'), waist = k.point('waist')
+      points.push(head.clone().setY(head.y + 0.4 * size), head, waist, k.root.position.clone())
+    }
+    const held = new THREE.Box3()
+    this.kings[this.spec.winner].bounds?.(held)
+    if (!held.isEmpty()) points.push(held.min.clone(), held.max.clone())
+    const tall = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), wide = tall * this.camera.aspect
+    let back = 0
+    for (const p of points) {
+      p.y = Math.max(-0.6, p.y) // a king gone over the edge is followed only so far
+      p.applyMatrix4(this.camera.matrixWorldInverse)
+      // Margins: a little at the sides and foot, more at the top where the health bars are.
+      back = Math.max(back, Math.abs(p.x) / (wide * 0.86) + p.z, p.y / (tall * 0.68) + p.z, -p.y / (tall * 0.9) + p.z)
+    }
+    return back
+  }
+
+  private static readonly STEP = 100
+
+  /** The stand-back over time, eased: it starts moving before it is needed and never jumps. */
+  private backAt(t: number) {
+    const step = CineScene.STEP
+    if (this.fit?.aspect !== this.camera.aspect) {
+      const need: number[] = []
+      for (let at = 0; at <= this.duel.duration + step; at += step) {
+        const world = worldAt(this.duel, at)
+        this.place(world)
+        this.frame(at, 0, world)
+        need.push(this.shortfall(world))
+      }
+      const around = (a: number[], i: number) => a.slice(Math.max(0, i - 4), i + 5)
+      const held = need.map((_, i) => Math.max(...around(need, i)))
+      const back = held.map((_, i) => { const near = around(held, i); return near.reduce((x, y) => x + y, 0) / near.length })
+      this.fit = { aspect: this.camera.aspect, back }
+    }
+    const { back } = this.fit, i = Math.max(0, Math.min(back.length - 1, t / step)), lo = Math.floor(i)
+    return lerp(back[lo]!, back[Math.min(back.length - 1, lo + 1)]!, i - lo)
+  }
+
   /** Pose everything for real time t (ms). A pure function of t, so scrubbing and replay are exact. */
   renderState(t: number, idle = 0, rise = 1, leaving = false): Shot & { world: number } {
+    const back = this.backAt(t) // first: working it out poses the kings at other moments
     const world = worldAt(this.duel, t)
     this.place(world, idle)
     this.pieces(world)
     this.particles(world)
     this.fx?.draw({ w: world, fire: fireAt(this.duel), hit: landsAt(this.duel), muzzle: this.muzzle, target: this.target, stuck: this.kings[other(this.spec.winner)].point(this.def.at), dir: face(this.spec.winner) })
     this.atmosphere(world + idle)
-    const shot = cameraAt(this.duel, t, idle)
-    const aspect = this.camera.aspect
-    const pull = Math.max(1, Math.pow(1.35 / aspect, 0.75)) // portrait phones: step back so both fit
-    const look = new THREE.Vector3(...shot.look)
-    // Follow him a little way over the side.
-    if (this.fall && this.fellOff && world > this.fall.start) look.y += Math.max(-1.1, Math.min(0, this.fall.at(world)[0]![1] * 0.5))
-    this.camera.position.set(...shot.pos).sub(look).multiplyScalar(pull).add(look)
-    this.camera.position.y = Math.max(0.35, this.camera.position.y) // stepping back from a low angle must not go under the floor
+    const { shot, look } = this.frame(t, idle, world)
+    this.camera.position.add(this.camera.position.clone().sub(look).setLength(back))
     const since = world - this.duel.killAt
     if (since >= 0 && since < 260 && !shot.frozen) this.camera.position.y += Math.sin(since * 0.11) * 0.07 * (1 - since / 260) // shake
     this.camera.lookAt(look)
+
+    // Stars circle the beaten king until the blow lands.
+    const beaten = other(this.spec.winner)
+    const dazed = this.spec.mode === 'draw' ? 0 : ramp(world, 250, 600) * (1 - ramp(world, this.duel.killAt - 450, this.duel.killAt - 150))
+    this.stars.update(this.kings[beaten].point('head'), this.size[beaten], world + idle, rise >= 1 ? dazed : 0, this.camera)
 
     // Between the flat board and the fight: swing the camera over, and grow the kings out of their pieces.
     const u = smooth(Math.max(0, Math.min(1, rise)))
@@ -721,7 +792,9 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
   fit()
   window.addEventListener('resize', fit)
   // Warm up: compile shaders and render the soundtrack before the clock starts, so neither hitches.
-  shot.renderState(0); renderer.compile(shot.scene, shot.camera)
+  // Weapons, blood and effects first appear part-way through: draw those moments once now, so their
+  // shaders and textures are not first built in the middle of the action.
+  for (const at of [realAt(shot.duel, shot.duel.drawAt + 300), realAt(shot.duel, shot.duel.killAt) + 400, total, 0]) { shot.renderState(at); renderer.render(shot.scene, shot.camera) }
   const sound = audio && spec.volume > 0 ? await renderSound(shot.duel, spec.gore !== 'off').catch(() => undefined) : undefined
   const heart = sound && spec.tap ? await renderHeart().catch(() => undefined) : undefined
 
@@ -766,10 +839,10 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
       bars[c].classList.toggle('low', left < 0.25)
       bars[c].classList.toggle('sliver', left > 0 && left < 0.1)
     }
-    const word = inside && spec.mode !== 'draw' && f.world > 150 && f.world < d.killAt - 350 ? `Finish ${loser} King!` : ''
+    const word = inside && spec.mode !== 'draw' && f.world > 150 && f.world < d.drawAt - 500 ? `Finish ${loser} King!` : f.world > d.finishAt + DANCE ? `${winner} wins!` : ''
     if (word && shout.textContent !== word) shout.textContent = word
     shout.classList.toggle('on', !!word)
-    shout.classList.toggle('title', f.title && inside)
+    shout.classList.toggle('title', f.title && inside && f.world <= d.finishAt + DANCE)
   }
 
   const loop = (now: number) => {

@@ -174,6 +174,13 @@ export class Sfx {
     this.syncVolume()
   }
 
+  /** Start the audio if the device allows it without a tap; says whether a sound would be heard now. */
+  async ready(ms = 500) {
+    this.unlock()
+    if (this.ac && this.ac.state !== 'running') await Promise.race([this.ac.resume(), new Promise((r) => setTimeout(r, ms))])
+    return this.ac?.state === 'running'
+  }
+
   syncVolume() {
     if (this.master) this.master.gain.value = this.enabled ? this.volume * this.level : 0
   }

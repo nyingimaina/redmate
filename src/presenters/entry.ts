@@ -13,6 +13,10 @@ export function entryDelay(sq: Square) {
   const pawns = rank > 1 && rank < 8
   return (pawns ? 0 : 240) + Math.abs(file - 3.5) * 55
 }
-/** When the two lines are heard hitting the board, and when the kings are. */
-export const ENTRY_LANDS = [...new Set(['a2', 'b2', 'c2', 'd2', 'a1', 'b1', 'c1', 'd1'].map((s) => Math.round(entryDelay(s) + DROP * 0.7)))].sort((a, b) => a - b)
+// Each piece has its own voice on the marble: small ones ring high, heavy ones knock low.
+const VOICE: Record<string, number> = { a: 0.78, b: 0.92, c: 1.02, d: 0.68, e: 0.6, f: 1.02, g: 0.92, h: 0.78 }
+/** When every piece but the kings is heard hitting the board, and how it sounds. */
+export const ENTRY_LANDS = ['1', '2', '7', '8'].flatMap((rank) => [...'abcdefgh'].map((file) => file + rank))
+  .filter((s) => !isKingSquare(s))
+  .map((s) => ({ ms: entryDelay(s) + DROP * 0.7, pitch: s[1] === '2' || s[1] === '7' ? 1.28 : VOICE[s[0]!]! }))
 export const ENTRY_KINGS = KINGS + DROP * 0.7
