@@ -18,6 +18,7 @@ import { DomPresenter } from './presenters/dom'
 import { buzz, setHaptics } from './ui/haptics'
 import { gameStats } from './core/stats'
 import { crumble } from './audio/alerts'
+import { threatTo } from './audio/threat'
 import { attention } from './ui/attention'
 import { Tempo } from './transport/tempo'
 import { afterGame, atStep, LADDER, START_STEP, type Form } from './transport/difficulty'
@@ -130,7 +131,11 @@ function applySettings(p: StyledPresenter) {
   p.pack = $<HTMLSelectElement>('pack').value as WeaponPack
   p.alwaysSkip = $<HTMLInputElement>('skipall').checked
   p.onPly = (ev) => {
-    if ($<HTMLSelectElement>('mode').value !== 'hot' && ev.mover !== mine && !ev.mate) alerts.call()
+    if ($<HTMLSelectElement>('mode').value !== 'hot' && ev.mover !== mine && !ev.mate) {
+      const threat = threatTo(ev.boardAfter, mine)
+      if (threat >= 0.2) music.duck(2000) // let the dread be heard
+      alerts.call(threat)
+    }
     if (ev.mate) buzz('mate'); addMove(ev.san, !!ev.captured); strips.ply(ev); music.update(moodOf(ev)) // soundtrack follows who is winning + how close the end is
   }
   p.onCue = (id) => {

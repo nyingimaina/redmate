@@ -2,7 +2,8 @@
 // so main.ts can lazy-load the whole 3D chunk through this one module.
 import type { Color, GameEvent, GameOverEvent, PieceRef, Roster } from '../core/types'
 import { appearanceOf } from '../rig/appearance'
-import { FINISHERS, other, type Finisher, type Mode } from './duel'
+import { other, type Finisher, type Mode } from './duel'
+import { FINISHERS, finisher as byId, MEMORY, pickFinisher } from './finishers'
 import type { CineSpec } from './stage'
 
 export { playCinematic } from './stage'
@@ -11,15 +12,15 @@ export { loadHumans } from './human'
 type Opts = Pick<CineSpec, 'gore' | 'volume'>
 
 const VALUE: Record<PieceRef['type'], number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }
-const LAST_KEY = 'bc:finisher'
+const SEEN_KEY = 'bc:finishers'
 const colour = (c: Color) => (c === 'w' ? 'White' : 'Black')
 
-/** A random killing style, never the one seen last time. */
+/** A random killing style, not one seen in the last many games. */
 function nextFinisher(): Finisher {
-  const last = localStorage.getItem(LAST_KEY)
-  const pool = FINISHERS.filter((f) => f.id !== last)
-  const id = pool[Math.floor(Math.random() * pool.length)]!.id
-  localStorage.setItem(LAST_KEY, id)
+  let seen: string[] = []
+  try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[] } catch { /* start over */ }
+  const id = pickFinisher(seen)
+  localStorage.setItem(SEEN_KEY, JSON.stringify([...seen, id].slice(-MEMORY)))
   return id
 }
 
@@ -49,16 +50,15 @@ export function specForGame(log: readonly GameEvent[], roster: Roster, o: Opts):
   const winner: Color = result
   // A king who gave up is not fought, only dealt with.
   const mode: Mode = reason === 'resignation' ? 'execution' : 'duel'
-  const picked = nextFinisher()
-  const finisher = mode === 'execution' && picked !== 'behead' && picked !== 'execute' ? 'execute' : picked
+  const finisher = nextFinisher()
   const how = reason === 'resignation' ? `${names(other(winner))} yields` : reason === 'time' ? `${names(other(winner))} runs out of time` : 'Checkmate'
-  return spec(roster, o, winner, mode, finisher, dominance(Object.values(boardAfter), winner), FINISHERS.find((f) => f.id === finisher)!.title, how)
+  return spec(roster, o, winner, mode, finisher, dominance(Object.values(boardAfter), winner), byId(finisher).title, how)
 }
 
-let previews = 0
 /** For judging the look without finishing a game: walks through every finisher, alternating winners. */
 export function specForPreview(roster: Roster, o: Opts): CineSpec {
-  const n = previews++
+  const n = Number(localStorage.getItem('bc:preview')) || 0
+  localStorage.setItem('bc:preview', String(n + 1))
   const winner: Color = n % 2 ? 'b' : 'w'
   const f = FINISHERS[n % FINISHERS.length]!
   return spec(roster, o, winner, 'duel', f.id, Math.random(), f.title, 'Preview')

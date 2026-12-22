@@ -20,18 +20,18 @@ export function attention(sfx: Sfx, title: string, enabled: () => boolean) {
     if (!document.hidden) { clearInterval(flash); flash = undefined; document.title = title }
   })
   return {
-    /** It is now your turn. */
-    call() {
+    /** It is now your turn. \`threat\` 0..1: how much danger you are in. */
+    call(threat = 0) {
       calm()
       if (!enabled()) return
-      sfx.run(yourTurn)
-      buzz('step')
+      sfx.run(yourTurn(threat))
+      buzz(threat >= 0.7 ? 'blunt' : 'step')
       if (document.hidden) {
         let on = false
         flash = setInterval(() => { on = !on; document.title = on ? '\u25cf Your move' : title }, 900)
         document.title = '\u25cf Your move'
       }
-      reminder = setTimeout(() => { if (enabled()) { sfx.run(yourTurn); buzz('step') } }, REMIND_MS)
+      reminder = setTimeout(() => { if (enabled()) { sfx.run(yourTurn(threat)); buzz('step') } }, REMIND_MS)
     },
     /** You moved, or the game ended. */
     calm,

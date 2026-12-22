@@ -6,14 +6,9 @@
 // function of `world`; only the camera uses `t`.
 import type { Color } from '../core/types'
 
-export type Finisher = 'behead' | 'disarm' | 'impale' | 'crush' | 'execute'
-export const FINISHERS: { id: Finisher; title: string }[] = [
-  { id: 'behead', title: 'Beheaded' },
-  { id: 'disarm', title: 'Disarmed and run through' },
-  { id: 'impale', title: 'Impaled' },
-  { id: 'crush', title: 'Skull crushed' },
-  { id: 'execute', title: 'Executed' },
-]
+import { finisher, type FinisherDef, type FinisherId } from './finishers'
+export { FINISHERS, finisher } from './finishers'
+export type Finisher = FinisherId
 
 /** 'duel' = fight then kill; 'execution' = the loser gave up; 'draw' = fight, and nobody dies. */
 export type Mode = 'duel' | 'execution' | 'draw'
@@ -46,7 +41,7 @@ export interface Actor {
 export type ExchangeKind = 'clash' | 'hit' | 'dodge' | 'counter' | 'lock' | 'shove'
 export interface Exchange { kind: ExchangeKind; by: Color; strike: Strike; reply: Strike; from: number; length: number; centre: number; next: number }
 
-export type CueKind = 'step' | 'swing' | 'clang' | 'hit' | 'thud' | 'sever' | 'crush' | 'stab' | 'fall' | 'riser' | 'victory'
+export type CueKind = 'step' | 'swing' | 'clang' | 'hit' | 'thud' | 'fall' | 'riser' | 'victory' | 'sever' | 'crush' | 'stab' | 'blast' | 'gun' | 'bow' | 'saw' | 'fire' | 'beam' | 'ice' | 'zap' | 'void' | 'chain' | 'hum'
 /** Something that happens at a moment of scene time: a sound, and perhaps sparks or blood on `on`. */
 export interface Cue { world: number; t: number; kind: CueKind; by?: Color; on?: Color }
 
@@ -92,7 +87,14 @@ function mulberry(seed: number) {
 }
 
 /** Does the loser die on their knees? Otherwise on their feet. */
-export const kneels = (plan: DuelPlan) => plan.mode === 'draw' || plan.mode === 'execution' || plan.finisher === 'behead' || plan.finisher === 'crush' || plan.finisher === 'execute'
+export const kneels = (plan: DuelPlan) => plan.mode === 'draw' || plan.mode === 'execution' || !!finisher(plan.finisher).kneel
+
+/** Does the winner stand off for this one? */
+export const ranged = (def: FinisherDef) => def.move === 'shoot' || def.move === 'throw' || def.move === 'cast'
+/** Scene ms before (or after) the killing moment at which the weapon is set going, and at which it arrives. */
+const lead = (def: FinisherDef) => (def.shot === 'weapon' ? 420 : def.shot === 'chain' ? 300 : def.shot === 'bullet' || def.shot === 'pellets' || def.shot === 'bolt' || def.shot === 'arrows' || def.shot === 'rocket' ? 220 : def.shot || def.move === 'cast' || def.voice === 'saw' ? 600 : 0)
+export const fireAt = (d: Pick<Duel, 'plan' | 'killAt'>) => d.killAt - lead(finisher(d.plan.finisher))
+export const landsAt = (d: Pick<Duel, 'plan' | 'killAt'>) => d.killAt + (finisher(d.plan.finisher).shot ? 40 : 0)
 
 function choose(plan: DuelPlan, rnd: () => number): { kind: ExchangeKind; by: Color }[] {
   if (plan.mode === 'execution') return []
@@ -155,12 +157,15 @@ export function buildDuel(plan: DuelPlan): Duel {
     }
     if (kneels(plan)) cue(breakAt + 1450, 'thud')
     cue(finishAt + 200, 'riser')
-    if (plan.finisher === 'disarm') cue(finishAt + 650, 'sever', winner, loser)
-    const blow: CueKind = plan.finisher === 'behead' ? 'sever' : plan.finisher === 'crush' ? 'crush' : 'stab'
-    cue(killAt - 250, 'swing', winner)
-    cue(killAt, blow, winner, loser)
-    if (plan.finisher === 'impale') cue(killAt + 1400, 'thud', winner, loser)
-    cue(killAt + 1750, 'fall')
+    const def = finisher(plan.finisher), fire = fireAt(duel), lands = landsAt(duel)
+    if (def.move === 'disarm') cue(finishAt + 650, 'sever', winner, loser)
+    if (def.voice === 'swing') cue(killAt - 250, 'swing', winner)
+    else cue(fire, def.voice, winner)
+    if (def.effect === 'slam') cue(lands + 520, 'crush', winner, loser)
+    else if (def.blow !== def.voice) cue(lands, def.blow, winner, loser)
+    if (def.effect === 'shatter') cue(lands + 700, 'crush', winner, loser)
+    if (def.move === 'impale') cue(killAt + 1400, 'thud', winner, loser)
+    if (!['burst', 'ash', 'shatter', 'void', 'sink', 'slam'].includes(def.effect)) cue(killAt + 1750, 'fall')
     cue(finishAt + FINISH, 'victory')
   }
   duel.cues.sort((a, b) => a.t - b.t)
@@ -291,26 +296,36 @@ function finishing(d: Duel, w: number): Record<Color, Actor> {
     const hit = plan.mode === 'duel' && u < CONTACT + 500 ? react('knock', u, CONTACT, CONTACT + 700) : null
     b.pose = hit ?? (kneels(plan) ? { act: 'kneel', p: 0, mix: smooth(ramp(u, 1050, 1600)) } : react('hurt', u, 1300, 2600, 0.5))
   } else {
+    const def = finisher(plan.finisher)
     const dies = smooth(ramp(k, KILL + 700, KILL + 2300))
     const stance: Pose = kneels(plan) ? { act: 'kneel', p: 0, mix: 1 } : { act: 'hurt', p: 0.35, mix: 0.8 }
     b.pose = dies > 0 ? { act: 'die', p: dies, mix: ramp(k, KILL + 700, KILL + 1000) } : stance
-    if (plan.finisher === 'disarm' && k < 1000) {
-      a.pose = strike('slashA', k, 100, 650, 1000)
-      a.lunge = closeIn(k, 100, 650, 750, 1000)
-      if (k >= 650) b.pose = react('hurt', k, 650, 1500, 0.6)
-    } else if (plan.finisher === 'impale' || plan.finisher === 'disarm') {
+    const thrust = () => {
       const out = smooth(ramp(k, KILL + 1400, KILL + 1800))
-      const rise = plan.finisher === 'impale' ? smooth(ramp(k, KILL + 100, KILL + 900)) * (1 - smooth(ramp(k, KILL + 1300, KILL + 1600))) : 0
+      const rise = def.move === 'impale' ? smooth(ramp(k, KILL + 100, KILL + 900)) * (1 - smooth(ramp(k, KILL + 1300, KILL + 1600))) : 0
       a.pose = { ...strike('thrust', k, KILL - 400, KILL, KILL + 1900), after: 0.3 * ramp(k, KILL + 1400, KILL + 1900), aim: [1, rise * 0.75] }
       a.lunge = smooth(ramp(k, KILL - 400, KILL)) * (1 - out)
       b.lean = rise * 0.25
-    } else if (plan.finisher === 'execute') { // raise it high, hold, drive it down
+    }
+    if (def.move === 'disarm' && k < 1000) {
+      a.pose = strike('slashA', k, 100, 650, 1000)
+      a.lunge = closeIn(k, 100, 650, 750, 1000)
+      if (k >= 650) b.pose = react('hurt', k, 650, 1500, 0.6)
+    } else if (def.move === 'impale' || def.move === 'disarm' || def.move === 'thrust') thrust()
+    else if (def.move === 'execute') { // raise it high, hold, drive it down
       const raised = k < KILL - 250
       a.pose = raised ? { act: 'heavy', p: 0.55 * smooth(ramp(k, 0, 700)), mix: ramp(k, 0, 250), aim: [0.1, 1] }
         : { act: 'thrust', p: smooth(ramp(k, KILL - 250, KILL)), after: 0.3 * ramp(k, KILL + 900, KILL + 1500), mix: 1 - ramp(k, KILL + 1500, KILL + 1900), aim: [0.35, -1] }
       a.lunge = smooth(ramp(k, 0, KILL - 250)) * (1 - smooth(ramp(k, KILL + 900, KILL + 1600)))
+    } else if (def.move === 'shoot' || def.move === 'cast') { // stand off, level it, and let it rip
+      a.pose = { act: 'thrust', p: smooth(ramp(k, 150, 650)), after: 0.25 * ramp(k, KILL + 1000, KILL + 1600), mix: ramp(k, 100, 350) * (1 - ramp(k, KILL + 1500, KILL + 1900)), aim: def.move === 'cast' ? [0.8, 0.45] : [1, 0] }
+      const fired = fireAt(d) - d.finishAt
+      if (def.voice === 'gun') a.lean = 0.12 * ramp(k, fired, fired + 60) * (1 - ramp(k, fired + 60, fired + 400)) * (plan.winner === 'w' ? 1 : -1) // recoil
+    } else if (def.move === 'throw') {
+      const gone = fireAt(d) - d.finishAt
+      a.pose = strike('slashA', k, 150, gone, gone + 600)
     } else {
-      a.pose = strike(plan.finisher === 'crush' ? 'heavy' : 'slashB', k, 150, KILL, KILL + 900)
+      a.pose = strike(def.move === 'overhead' ? 'heavy' : 'slashB', k, 150, KILL, KILL + 900)
       a.lunge = closeIn(k, 100, KILL, KILL + 500, KILL + 1100)
     }
   }
@@ -332,7 +347,7 @@ export function cameraAt(d: Duel, t: number): Shot {
   const draw = d.plan.mode === 'draw'
   const title = draw ? w > d.finishAt : w >= d.finishAt + FINISH - 300
   // An impaled king is held off the ground: tilt up to keep the head in frame.
-  const raise = d.plan.mode !== 'draw' && d.plan.finisher === 'impale' ? 0.25 * ramp(w, d.killAt, d.killAt + 600) * (1 - ramp(w, d.killAt + 1300, d.killAt + 1900)) : 0
+  const raise = d.plan.mode !== 'draw' && finisher(d.plan.finisher).move === 'impale' ? 0.25 * ramp(w, d.killAt, d.killAt + 600) * (1 - ramp(w, d.killAt + 1300, d.killAt + 1900)) : 0
   const at = (angle: number, height: number, r: number, cx: number, lookY = 1, frozen = false): Shot =>
     ({ pos: [cx + Math.sin(angle) * r, height + raise, Math.cos(angle) * (r + raise * 2)], look: [cx, lookY + raise, 0], frozen, title })
   if (w < d.intro) { const u = smooth(ramp(w, 0, d.intro)); return at(lerp(-0.7, 0, u), lerp(0.4, 1.15, u), lerp(5.6, 4.6, u), 0) }
@@ -345,13 +360,14 @@ export function cameraAt(d: Duel, t: number): Shot {
   const loser = other(d.plan.winner), victim = a[loser].x
   const near = sign(loser) * 0.5 // favour the loser's side
   if (w < d.finishAt) return at(near * 0.5, 0.9, 4, mid)
+  const far = ranged(finisher(d.plan.finisher)) // keep both in frame when the shot crosses the gap
   const freezeFrom = realAt(d, d.killAt)
   if (t >= freezeFrom && t < freezeFrom + FREEZE_MS) {
     const u = smooth((t - freezeFrom) / FREEZE_MS)
-    return at(lerp(near, -near * 2.2, u), 1.1 + 0.7 * Math.sin(Math.PI * u), 4 - 0.4 * Math.sin(Math.PI * u), lerp(mid, victim, 0.6), 1.1, true)
+    return at(lerp(near, -near * 2.2, u), 1.1 + 0.7 * Math.sin(Math.PI * u), 4 - 0.4 * Math.sin(Math.PI * u), lerp(mid, victim, far ? 0.3 : 0.6), 1.1, true)
   }
   const k = w - d.finishAt
-  if (k < KILL + 1) { const u = smooth(ramp(k, 0, KILL)); return at(lerp(near * 0.5, near, u), lerp(0.9, 0.55, u), lerp(4, 3.2, u), lerp(mid, victim, u * 0.6), 0.95) }
+  if (k < KILL + 1) { const u = smooth(ramp(k, 0, KILL)); return at(lerp(near * 0.5, near, u), lerp(0.9, 0.55, u), lerp(4, far ? 4.1 : 3.2, u), lerp(mid, victim, u * (far ? 0.15 : 0.6)), 0.95) }
   const u = smooth(ramp(w, d.killAt + 600, d.worldEnd))
   return at(lerp(near, -near, u), lerp(0.7, 2.7, u), lerp(3.4, 4.6, u), lerp(victim, mid, 0.4), lerp(1, 0.4, u))
 }

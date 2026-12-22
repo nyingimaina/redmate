@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "tsx src/core/selftest.ts && tsx src/core/rostertest.ts && tsx src/transport/peertest.ts && tsx src/rig/rigtest.ts && tsx src/audio/audiotest.ts && tsx src/audio/moodtest.ts && tsx src/core/materialtest.ts && tsx src/cine/dueltest.ts && tsx src/core/clocktest.ts && tsx src/transport/adapttest.ts"
+    "test": "tsx src/core/selftest.ts && tsx src/core/rostertest.ts && tsx src/transport/peertest.ts && tsx src/rig/rigtest.ts && tsx src/audio/audiotest.ts && tsx src/audio/moodtest.ts && tsx src/core/materialtest.ts && tsx src/cine/dueltest.ts && tsx src/core/clocktest.ts && tsx src/transport/adapttest.ts && tsx src/audio/threattest.ts"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",

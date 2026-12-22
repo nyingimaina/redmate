@@ -3,12 +3,14 @@
 import * as THREE from 'three'
 import { makeCtx, buildChain } from '../audio/engine'
 import type { Ctx } from '../audio/engine'
-import { bodyFall, clang, impactSound, swoosh } from '../audio/impacts'
+import { bodyFall, bowRelease, clang, gunshot, impactSound, swoosh, weaponSound } from '../audio/impacts'
 import { buzz, type Buzz } from '../ui/haptics'
 import type { Appearance } from '../rig/types'
 import type { Color } from '../core/types'
-import { actorsAt, buildDuel, cameraAt, FREEZE_MS, healthAt, lerp, other, ramp, realAt, sign, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
+import { actorsAt, buildDuel, cameraAt, FREEZE_MS, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
 import { BlockPerformer, disposeFighterMaterials } from './fighter'
+import { finisher, type FinisherDef } from './finishers'
+import { FinisherFx } from './fx'
 import { Human, loadHumans } from './human'
 import type { Part, Performer } from './performer'
 
@@ -52,8 +54,12 @@ export class CineScene {
   private kings: Record<Color, Performer>
   private contacts: Record<'duel' | 'finish', Record<Color, Partial<Record<Strike, { hit: number; tip: THREE.Vector3 }>>>> = { duel: { w: {}, b: {} }, finish: { w: {}, b: {} } }
   private severed: Severed[] = []
-  private chunks: THREE.Mesh[] = []
-  private chunkFrom = new THREE.Vector3()
+  private debris: { mesh: THREE.Mesh; from: THREE.Vector3; vel: THREE.Vector3; at: number; spin: number }[] = []
+  private def: FinisherDef
+  private fx?: FinisherFx
+  private muzzle = new THREE.Vector3()
+  private target = new THREE.Vector3()
+  private size: Record<Color, number> = { w: 1, b: 1 }
   private bursts: Burst[] = []
   private drops!: THREE.InstancedMesh
   private splats!: THREE.InstancedMesh
@@ -65,6 +71,7 @@ export class CineScene {
 
   constructor(readonly spec: CineSpec, humans?: Awaited<ReturnType<typeof loadHumans>>) {
     this.duel = buildDuel(spec)
+    this.def = finisher(spec.finisher)
     const s = this.scene
     s.background = new THREE.Color(0x0a0506)
     s.fog = new THREE.Fog(0x2a0f0c, 8, 24)
@@ -93,6 +100,7 @@ export class CineScene {
     for (const c of SIDES) {
       this.kings[c].root.rotation.y = c === 'w' ? 0 : Math.PI
       s.add(this.kings[c].root)
+      this.size[c] = this.kings[c].root.scale.x
     }
 
     const pos = new Float32Array(EMBERS * 3)
@@ -105,6 +113,7 @@ export class CineScene {
     this.cutParts()
     this.planBursts()
     this.buildParticles()
+    this.conjure()
   }
 
   get duration() { return this.duel.duration }
@@ -132,27 +141,40 @@ export class CineScene {
     for (const c of SIDES) for (const act of ['slashA', 'slashB', 'slashC', 'heavy', 'thrust', 'shove'] as const) this.contacts.duel[c][act] = solve(c, act, 1.25)
 
     // The finisher aims at wherever the loser's body actually is when the blow arrives.
+    if (spec.mode === 'draw') return
     this.place(duel.killAt - 1)
-    const target = this.kings[loser]
-    const neck = target.point('neck').y, chest = target.point('chest').y, head = target.point('head').y
-    const w = spec.winner
-    if (spec.finisher === 'behead') this.contacts.finish[w].slashB = solve(w, 'slashB', neck + 0.03)
-    if (spec.finisher === 'crush') this.contacts.finish[w].heavy = solve(w, 'heavy', head + 0.05)
-    if (spec.finisher === 'impale') this.contacts.finish[w].thrust = solve(w, 'thrust', chest, [1, 0])
-    if (spec.finisher === 'execute') this.contacts.finish[w].thrust = solve(w, 'thrust', neck - 0.25, [0.35, -1])
-    if (spec.finisher === 'disarm') {
-      this.contacts.finish[w].thrust = solve(w, 'thrust', chest, [1, 0])
+    const target = this.kings[loser], w = spec.winner, def = this.def
+    const height = target.point(def.at).y + (def.at === 'neck' ? 0.03 : def.at === 'head' ? 0.05 : 0)
+    this.kings[w].arm(def.weapon)
+    const finish = this.contacts.finish[w]
+    if (def.move === 'sweep') finish.slashB = solve(w, 'slashB', height)
+    else if (def.move === 'overhead') finish.heavy = solve(w, 'heavy', height)
+    else if (def.move === 'execute') finish.thrust = solve(w, 'thrust', target.point('neck').y - 0.25, [0.35, -1])
+    else if (def.move === 'throw') finish.slashA = solve(w, 'slashA', 1.3)
+    else finish.thrust = solve(w, 'thrust', height, [1, 0])
+    if (def.move === 'disarm') {
       this.place(duel.finishAt + 640)
-      this.contacts.finish[w].slashA = solve(w, 'slashA', target.point('arm').y)
+      finish.slashA = solve(w, 'slashA', target.point('arm').y)
     }
+    this.kings[w].arm(undefined)
   }
 
   /** Pose both kings at scene time w. */
   private place(w: number) {
-    const actors = actorsAt(this.duel, w)
-    const phase = w < this.duel.finishAt || this.spec.mode === 'draw' ? 'duel' : 'finish'
+    const { duel, spec, def } = this
+    const actors = actorsAt(duel, w)
+    const phase = w < duel.finishAt || spec.mode === 'draw' ? 'duel' : 'finish'
+    const loser = other(spec.winner)
+    // Some ends stop the body where it stood instead of letting it keel over.
+    const hit = landsAt(duel)
+    const stiff = spec.mode !== 'draw' && w > hit && ['ash', 'shatter', 'void', 'sink', 'slam', 'burst', 'shock'].includes(def.effect) && !(def.effect === 'shock' && w > hit + 1100)
+    const held = stiff ? actorsAt(duel, hit)[loser] : undefined
     for (const c of SIDES) {
-      const a = actors[c], k = this.kings[c]
+      const a = held && c === loser ? held : actors[c], k = this.kings[c]
+      const armed = phase === 'finish' && c === spec.winner && w >= duel.finishAt + 120
+      k.arm(armed ? def.weapon : undefined)
+      // Thrown gear is no longer in the hand once it is in the air.
+      k.holding(!(armed && def.shot === 'weapon' && w >= fireAt(duel)) && !(armed && def.shot === 'chain' && w >= fireAt(duel) && w < hit + 480))
       const act = a.pose.act as Strike
       const contact = this.contacts[phase][c][act] ?? this.contacts.duel[c][act]
       if (contact) k.hitAt[act] = contact.hit
@@ -166,16 +188,68 @@ export class CineScene {
       }
       k.root.position.set(x, a.lift, z)
       k.root.rotation.set(0, c === 'w' ? 0 : Math.PI, a.lean) // all three: posing leaves the angles in another form
+      k.root.scale.setScalar(this.size[c])
+      k.root.visible = true
+      k.tint(0, 0)
+      this.shadows[c].visible = true
+      if (c === loser && spec.mode !== 'draw') this.suffer(k, w)
       k.root.updateMatrixWorld(true)
-      this.shadows[c].position.set(x, 0.011, z)
+      this.shadows[c].position.set(k.root.position.x, 0.011, k.root.position.z)
     }
     if (phase === 'finish') this.skewer(w)
   }
 
-  /** While a thrust is home, the loser hangs on the blade, wherever the blade goes. */
+  /** What the weapon does to the loser's body, on top of the pose. */
+  private suffer(k: Performer, w: number) {
+    const { duel, spec } = this
+    const effect = this.def.effect
+    const hit = landsAt(duel), fire = fireAt(duel), away = sign(other(spec.winner))
+    const root = k.root, size = this.size[other(spec.winner)]
+    const hide = () => { root.visible = false; this.shadows[other(spec.winner)].visible = false }
+    if (w < fire) return
+    if (effect === 'launch' && w > hit) {
+      const u = ramp(w, hit, hit + 650)
+      root.position.x += away * 0.9 * smooth(u)
+      root.position.y += Math.sin(Math.PI * u) * 0.4
+      root.rotation.z = -away * away * Math.sin(Math.PI * u) * 0.5
+    } else if (effect === 'burst') { if (w >= hit) hide() }
+    else if (effect === 'shatter') {
+      k.tint(0x9fe4ff, smooth(ramp(w, fire, hit)) * 0.85)
+      if (w >= hit + 700) hide()
+    } else if (effect === 'ash') {
+      k.tint(0x0b0907, smooth(ramp(w, fire, hit + 500)))
+      root.scale.y = size * (1 - 0.45 * smooth(ramp(w, hit + 300, hit + 900)))
+      if (w >= hit + 900) hide()
+    } else if (effect === 'shock') {
+      const live = w < fire + 1500
+      if (live) { root.position.x += Math.sin(w / 9) * 0.03; root.position.z += Math.sin(w / 13) * 0.02; root.position.y += Math.abs(Math.sin(w / 21)) * 0.04 }
+      k.tint(live && Math.floor(w / 70) % 2 ? 0xbfe8ff : 0x120d0a, live ? 0.7 : 0.75)
+    } else if (effect === 'slam') {
+      const up = smooth(ramp(w, fire, hit)), down = ramp(w, hit + 360, hit + 520)
+      root.position.y += 1.35 * up * (1 - down * down)
+      root.rotation.z = Math.sin(w / 90) * 0.18 * up * (1 - down)
+      if (w > hit + 520) { root.scale.y = size * 0.35; root.scale.x = root.scale.z = size * 1.25 }
+    } else if (effect === 'void' && w > hit) {
+      const u = smooth(ramp(w, hit, hit + 1100))
+      // Towards the hole, which hangs just beyond the chest.
+      root.position.x += away * 0.55 * u
+      root.position.y += (this.target.y + 0.35) * u
+      root.position.z -= 0.2 * u
+      root.scale.setScalar(size * (1 - 0.95 * u))
+      root.rotation.z = u * u * 7 * away
+      if (u >= 1) hide()
+    } else if (effect === 'sink' && w > hit) {
+      const u = smooth(ramp(w, hit, hit + 1500))
+      root.position.y -= 1.9 * u
+      this.shadows[other(spec.winner)].visible = false
+      if (u >= 1) hide()
+    }
+  }
+
+  /** While a point is home, the loser hangs on it, wherever it goes. */
   private skewer(w: number) {
     const { spec, duel } = this
-    if (spec.finisher !== 'impale' && spec.finisher !== 'disarm') return
+    if (!this.def.skewer) return
     const k = w - duel.killAt
     const held = ramp(k, -90, 0) * (1 - ramp(k, 1400, 1800))
     if (held <= 0) return
@@ -192,37 +266,74 @@ export class CineScene {
     this.shadows[other(spec.winner)].position.set(root.position.x, 0.011, root.position.z)
   }
 
+  /** Where the shot starts and where it is going, then the things that fly between. */
+  private conjure() {
+    const { spec, duel, def } = this
+    if (spec.mode === 'draw') return
+    this.place(fireAt(duel) - 1)
+    this.kings[spec.winner].tip.getWorldPosition(this.muzzle)
+    this.place(landsAt(duel) - 1)
+    this.target.copy(this.kings[other(spec.winner)].point(def.at))
+    this.fx = new FinisherFx(def)
+    this.scene.add(this.fx.group)
+  }
+
   private cutParts() {
     const { spec, duel } = this
     if (spec.mode === 'draw' || spec.gore === 'off') return
     const loser = other(spec.winner), victim = this.kings[loser], away = sign(loser)
     const sever = (part: Part, at: number, vel: THREE.Vector3, rest: number, spin: THREE.Vector3) => {
       this.place(at)
-      const from = victim.point(part === 'head' ? 'head' : 'arm')
+      const from = victim.point(part === 'torso' ? 'waist' : part === 'head' ? 'head' : 'arm')
       const piece = victim.cut(part)
       if (!piece) return
       piece.visible = false
       const start = piece.position.clone()
       const G = 7
       const lands = (vel.y + Math.sqrt(vel.y * vel.y + 2 * G * Math.max(0, start.y - rest))) / G
-      const stump = new THREE.Mesh(new THREE.SphereGeometry(part === 'head' ? 0.06 : 0.045, 10, 8), new THREE.MeshLambertMaterial({ color: spec.gore === 'full' ? 0x6e050a : 0xffd23f }))
+      const stump = new THREE.Mesh(new THREE.SphereGeometry(part === 'torso' ? 0.13 : part === 'head' ? 0.06 : 0.045, 10, 8), new THREE.MeshLambertMaterial({ color: spec.gore === 'full' ? 0x6e050a : 0xffd23f }))
       stump.visible = false
       this.scene.add(piece, stump)
       this.severed.push({ part, at, piece, from: start.lengthSq() ? start : from, vel, rest, lands, spin, stump })
     }
-    if (spec.finisher === 'behead') sever('head', duel.killAt, new THREE.Vector3(-away * 0.55, 2.3, 1.15), 0.13, new THREE.Vector3(1.5, 0, -away * 5))
-    if (spec.finisher === 'disarm') sever('arm', duel.finishAt + 650, new THREE.Vector3(away * 0.2, 1.8, 1.3), 0.08, new THREE.Vector3(4, 2, 0))
-    if (spec.finisher === 'crush') { // the head is simply gone: pieces of it and of the helmet fly
-      this.place(duel.killAt)
-      this.chunkFrom.copy(victim.point('head'))
-      const colours = [0x8a0a10, 0x5c0509, 0xd8cfc0, spec.winner === 'w' ? 0x3a0a0c : 0xbfb49a]
-      for (let i = 0; i < 22; i++) {
-        const m = new THREE.Mesh(new THREE.TetrahedronGeometry(0.03 + rand(i, 31) * 0.045), new THREE.MeshLambertMaterial({ color: spec.gore === 'full' ? colours[i % 4] : 0xffd23f }))
-        m.visible = false
-        this.scene.add(m)
-        this.chunks.push(m)
-      }
+    const { def } = this, hit = landsAt(duel)
+    const headOff = () => sever('head', hit, new THREE.Vector3(-away * 0.55, 2.3, 1.15), 0.13, new THREE.Vector3(1.5, 0, -away * 5))
+    if (def.effect === 'head') headOff()
+    if (def.effect === 'arm') {
+      // Hooked off, it flies back towards whoever threw the hook.
+      const at = def.move === 'disarm' ? duel.finishAt + 650 : hit + 60
+      sever('arm', at, new THREE.Vector3(away * (def.shot === 'chain' ? -2.4 : 0.2), 1.8, def.shot === 'chain' ? 0.5 : 1.3), 0.08, new THREE.Vector3(4, 2, 0))
     }
+    if (def.effect === 'armhead') { sever('arm', hit, new THREE.Vector3(away * 0.5, 1.4, 1.4), 0.08, new THREE.Vector3(4, 2, 0)); headOff() }
+    // The top half slides off, forwards and to the side.
+    if (def.effect === 'halve') sever('torso', hit, new THREE.Vector3(away * 0.5, 0.7, 0.9), 0.22, new THREE.Vector3(1.7, 0, -away * 1.6))
+  }
+
+  /** Loose lumps flying from a spot: skull and helmet, a whole body, shards of ice, ash. */
+  private scatter(from: THREE.Vector3[], at: number, count: number, colours: number[], size: number, speed: number, lift: number) {
+    const shapes = [0, 1, 2].map((i) => new THREE.TetrahedronGeometry(size * (0.6 + i * 0.45)))
+    const mats = colours.map((color) => new THREE.MeshLambertMaterial({ color }))
+    for (let i = 0; i < count; i++) {
+      const n = this.debris.length
+      const mesh = new THREE.Mesh(shapes[i % 3]!, mats[i % mats.length]!)
+      mesh.visible = false
+      this.scene.add(mesh)
+      const start = from[i % from.length]!.clone().add(new THREE.Vector3((rand(n, 37) - 0.5) * 0.2, (rand(n, 38) - 0.5) * 0.25, (rand(n, 39) - 0.5) * 0.2))
+      this.debris.push({ mesh, from: start, at, spin: rand(n, 35), vel: new THREE.Vector3((rand(n, 32) - 0.4) * speed * sign(other(this.spec.winner)), lift * (0.3 + rand(n, 33)), (rand(n, 34) - 0.5) * speed) })
+    }
+  }
+
+  private planDebris() {
+    const { spec, duel, def } = this
+    if (spec.mode === 'draw') return
+    const loser = other(spec.winner), victim = this.kings[loser], hit = landsAt(duel)
+    const armour = loser === 'w' ? 0xbfb49a : 0x3a0a0c
+    const flesh = spec.gore === 'full' ? [0x8a0a10, 0x5c0509, 0xd8cfc0, armour] : spec.gore === 'cartoon' ? [0xffd23f, 0x3bceac, 0xee4266, 0x6c8cff] : [armour, 0x6b6258, 0x8a8070]
+    const whole = (at: number) => { this.place(at); return (['head', 'chest', 'waist', 'arm'] as const).map((p) => victim.point(p)) }
+    if (def.effect === 'skull') { this.place(hit); this.scatter([victim.point('head')], hit, 22, flesh, 0.04, 3, 2.8) }
+    if (def.effect === 'burst') this.scatter(whole(hit - 1), hit, 80, flesh, 0.055, 4.2, 3.6)
+    if (def.effect === 'shatter') this.scatter(whole(hit), hit + 700, 90, [0xdff6ff, 0x9fd8f4, 0x6fb4dc], 0.06, 2.2, 1.6)
+    if (def.effect === 'ash') this.scatter(whole(hit - 1), hit + 800, 110, [0x1a1512, 0x2c2521, 0x0c0a09], 0.022, 1.1, 0.7)
   }
 
   private planBursts() {
@@ -242,33 +353,42 @@ export class CineScene {
         add(cue.world, this.kings[cue.on].point('chest'), [sign(cue.on), 0.5, 0], 1.6, 1.3, 34)
       }
     }
+    this.planDebris()
     if (spec.mode === 'draw') return
     const away = sign(loser), victim = this.kings[loser]
-    const spurts = (from: number, to: number, at: 'neck' | 'chest' | 'arm' | 'head', dir: Vec3, speed: number, count: number) => {
+    const spurts = (from: number, to: number, at: 'neck' | 'chest' | 'waist' | 'arm' | 'head', dir: Vec3, speed: number, count: number) => {
       for (let w = from; w < to; w += 110) {
         this.place(w)
         add(w, victim.point(at), dir, speed * (0.7 + 0.5 * Math.abs(Math.sin(w / 140))) * (1 - 0.6 * (w - from) / (to - from)), 0.5, count)
       }
     }
-    const k = duel.killAt
-    this.place(k)
-    if (spec.finisher === 'behead') {
-      add(k, victim.point('neck'), [away * 0.4, 1, 0], 2.6, 1.6, 90)
-      spurts(k + 60, k + 1900, 'neck', [away * 0.15, 1, 0], 2.8, 9)
-    } else if (spec.finisher === 'crush') {
-      add(k, victim.point('head'), [away * 0.3, 0.6, 0], 2.6, 3.4, 150)
-      spurts(k + 80, k + 1300, 'neck', [away * 0.1, 1, 0], 1.6, 7)
-    } else if (spec.finisher === 'execute') {
-      add(k, victim.point('neck'), [away * 0.2, 1, 0], 2.2, 2, 100)
-      spurts(k + 80, k + 1500, 'neck', [0, 1, 0.3], 1.5, 7)
-    } else {
-      add(k, victim.point('chest'), [away, 0.25, 0], 3, 0.9, 110) // out the back
-      spurts(k + 90, k + 1500, 'chest', [away * 0.2, -0.3, 0.2], 0.9, 6)
-      if (spec.finisher === 'disarm') {
-        this.place(duel.finishAt + 650)
-        add(duel.finishAt + 650, victim.point('arm'), [away * 0.3, 0.7, 0.8], 2.2, 1.5, 60)
-        spurts(duel.finishAt + 720, k - 100, 'arm', [0, 0.1, 0.8], 1.4, 6)
+    const k = duel.killAt, hit = landsAt(duel), { def } = this
+    const splash = (at: number, point: 'neck' | 'chest' | 'waist' | 'arm' | 'head', dir: Vec3, speed: number, spread: number, count: number) => {
+      this.place(at)
+      add(at, victim.point(point), dir, speed, spread, count)
+    }
+    switch (def.effect) {
+      case 'head': splash(hit, 'neck', [away * 0.4, 1, 0], 2.6, 1.6, 90); spurts(hit + 60, hit + 1900, 'neck', [away * 0.15, 1, 0], 2.8, 9); break
+      case 'skull': splash(hit, 'head', [away * 0.3, 0.6, 0], 2.6, 3.4, 150); spurts(hit + 80, hit + 1300, 'neck', [away * 0.1, 1, 0], 1.6, 7); break
+      case 'armhead': splash(hit, 'arm', [away * 0.3, 0.7, 0.8], 2.2, 1.5, 60); splash(hit, 'neck', [away * 0.4, 1, 0], 2.6, 1.6, 80); spurts(hit + 60, hit + 1700, 'neck', [away * 0.15, 1, 0], 2.4, 8); break
+      case 'halve':
+        if (def.voice === 'saw') spurts(fireAt(duel) + 300, hit, 'waist', [away * 0.4, 0.5, 0.9], 2.6, 14)
+        splash(hit, 'waist', [away * 0.3, 0.8, 0.4], 3, 2.2, 170); spurts(hit + 60, hit + 1700, 'waist', [away * 0.2, 1, 0.3], 2.2, 12); break
+      case 'arm': {
+        const at = def.move === 'disarm' ? duel.finishAt + 650 : hit + 60
+        splash(at, 'arm', [away * 0.3, 0.7, 0.8], 2.2, 1.5, 60)
+        spurts(at + 70, def.move === 'disarm' ? k - 100 : at + 1500, 'arm', [0, 0.1, 0.8], 1.4, 6)
+        if (def.skewer) { splash(k, 'chest', [away, 0.25, 0], 3, 0.9, 110); spurts(k + 90, k + 1500, 'chest', [away * 0.2, -0.3, 0.2], 0.9, 6) }
+        break
       }
+      case 'burst': splash(hit - 1, 'chest', [0, 0.8, 0], 3.4, 3.6, 220); break
+      case 'slam': splash(hit + 520, 'waist', [0, 0.5, 0], 2.6, 3.6, 150); break
+      case 'launch': splash(hit, 'chest', [away, 0.25, 0], 3, 0.9, 110); break
+      case 'wound':
+        if (def.move === 'execute') { splash(k, 'neck', [away * 0.2, 1, 0], 2.2, 2, 100); spurts(k + 80, k + 1500, 'neck', [0, 1, 0.3], 1.5, 7) }
+        else { splash(hit, def.at === 'waist' ? 'chest' : def.at, [away, 0.25, 0], 3, 0.9, 110); spurts(hit + 90, hit + 1500, def.at === 'head' ? 'head' : 'chest', [away * 0.2, -0.3, 0.2], 0.9, 6) }
+        break
+      // Fire, ice, lightning, the void and the pit leave no blood.
     }
   }
 
@@ -329,20 +449,19 @@ export class CineScene {
       const a = Math.min((w - s.at) / 1000 + 0.11, s.lands)
       s.piece.position.set(s.from.x + s.vel.x * a, Math.max(s.rest, s.from.y + s.vel.y * a - 3.5 * a * a), s.from.z + s.vel.z * a)
       s.piece.rotation.set(s.spin.x * a, s.spin.y * a, s.spin.z * a)
-      s.stump.position.copy(victim.point(s.part === 'head' ? 'neck' : 'arm'))
+      s.stump.position.copy(victim.point(s.part === 'head' ? 'neck' : s.part === 'torso' ? 'waist' : 'arm'))
     }
-    if (!this.chunks.length) return
-    const gone = w >= this.duel.killAt
-    victim.setCut('head', gone)
-    this.chunks.forEach((m, i) => {
-      m.visible = gone
-      if (!gone) return
-      const vel = new THREE.Vector3((rand(i, 32) - 0.4) * 3 * sign(loser), 0.5 + rand(i, 33) * 2.8, (rand(i, 34) - 0.5) * 2.6)
-      const lands = (vel.y + Math.sqrt(vel.y * vel.y + 14 * this.chunkFrom.y)) / 7
-      const a = Math.min((w - this.duel.killAt) / 1000 + 0.09, lands)
-      m.position.set(this.chunkFrom.x + vel.x * a, Math.max(0.03, this.chunkFrom.y + vel.y * a - 3.5 * a * a), this.chunkFrom.z + vel.z * a)
-      m.rotation.set(a * 9 * rand(i, 35), a * 7 * rand(i, 36), i)
-    })
+    const loose = this.def.effect === 'skull'
+    if (loose) victim.setCut('head', w >= landsAt(this.duel))
+    for (const [i, d] of this.debris.entries()) {
+      const gone = w >= d.at
+      d.mesh.visible = gone
+      if (!gone) continue
+      const lands = (d.vel.y + Math.sqrt(d.vel.y * d.vel.y + 14 * Math.max(0, d.from.y))) / 7
+      const a = Math.min((w - d.at) / 1000 + 0.09, lands)
+      d.mesh.position.set(d.from.x + d.vel.x * a, Math.max(0.03, d.from.y + d.vel.y * a - 3.5 * a * a), d.from.z + d.vel.z * a)
+      d.mesh.rotation.set(a * 9 * d.spin, a * 7 * d.spin, i)
+    }
   }
 
   private smokeSprites() {
@@ -379,6 +498,7 @@ export class CineScene {
     this.place(world)
     this.pieces(world)
     this.particles(world)
+    this.fx?.draw({ w: world, fire: fireAt(this.duel), hit: landsAt(this.duel), muzzle: this.muzzle, target: this.target, stuck: this.kings[other(this.spec.winner)].point(this.def.at), dir: face(this.spec.winner) })
     this.atmosphere(world)
     const shot = cameraAt(this.duel, t)
     const aspect = this.camera.aspect
@@ -403,7 +523,7 @@ export class CineScene {
   }
 }
 
-const BUZZ: Partial<Record<Cue['kind'], Buzz>> = { clang: 'step', hit: 'blade', sever: 'blunt', crush: 'blunt', stab: 'blade', fall: 'fall', thud: 'step' }
+const BUZZ: Partial<Record<Cue['kind'], Buzz>> = { gun: 'gun', blast: 'blunt', saw: 'blunt', zap: 'blade', fire: 'step', bow: 'arrow', clang: 'step', hit: 'blade', sever: 'blunt', crush: 'blunt', stab: 'blade', fall: 'fall', thud: 'step' }
 
 /** The whole soundtrack is rendered once, ahead of playback, so nothing is synthesised live during the scene. */
 async function renderSound(duel: Duel, wet: boolean): Promise<AudioBuffer> {
@@ -434,6 +554,9 @@ async function renderSound(duel: Duel, wet: boolean): Promise<AudioBuffer> {
       case 'stab': hit((x) => impactSound(x, 'polearm', wet), c.t, 0.85, i); break
       case 'fall': hit((x) => bodyFall(x, wet && duel.plan.mode !== 'draw'), c.t, 0.85, i); break
       case 'riser': tone(60, 240, c.t, realAt(duel, duel.killAt), 0.22); tone(52, 44, realAt(duel, duel.killAt) + 150, realAt(duel, duel.killAt) + FREEZE_MS, 0.45); break
+      case 'gun': hit(gunshot, c.t, 1, i); break
+      case 'bow': hit(bowRelease, c.t, 1, i); break
+      case 'saw': case 'blast': case 'fire': case 'beam': case 'ice': case 'zap': case 'void': case 'chain': case 'hum': { const voice = c.kind; hit((x) => weaponSound(x, voice), c.t, 1, i); break }
       case 'victory': for (const [n, f] of [196, 247, 294, 392].entries()) tone(f, f * 1.005, c.t + n * 110, c.t + 1500, 0.1); break
     }
   })

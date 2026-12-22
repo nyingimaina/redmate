@@ -8,7 +8,9 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { TEAM } from '../rig/appearance'
 import type { Appearance } from '../rig/types'
 import { buildKingWeapon, buildWeapon } from './fighter'
-import type { Part, Performer } from './performer'
+import { buildArm } from './arsenal'
+import type { WeaponId } from './finishers'
+import type { BodyPoint, Part, Performer } from './performer'
 import type { Act, Pose } from './duel'
 import type { WeaponClass } from '../core/types'
 
@@ -86,7 +88,8 @@ const CLIP: Record<Act, string> = {
   block: 'Sword_Block', hurt: 'Hit_Chest', hurtHead: 'Hit_Head', knock: 'Hit_Knockback', roll: 'Roll', die: 'Death01', kneel: 'Fixing_Kneeling',
 }
 /** The bone each severable part hangs from (the arm goes at the elbow, weapon and all). */
-const CUT_AT: Record<Part, string> = { head: 'Head', arm: 'R Forearm' }
+const CUT_AT: Record<Part, string> = { head: 'Head', arm: 'R Forearm', torso: 'Spine' }
+const POINT: Record<BodyPoint, string> = { head: 'Head', neck: 'Neck', chest: 'Spine2', waist: 'Spine', arm: 'R Forearm' }
 
 /** A long gun pointing along +X from the grip. */
 function buildGun(metal: number) {
@@ -118,6 +121,10 @@ export class Human implements Performer {
   private bone: (name: string) => THREE.Object3D | undefined
   private body: THREE.Group
   private weapon!: THREE.Group
+  private own!: { group: THREE.Group; reach: number }
+  private armed?: WeaponId
+  private arsenal = new Map<WeaponId, { group: THREE.Group; reach: number }>()
+  private shades: { mat: THREE.MeshLambertMaterial; base: THREE.Color; glow: THREE.Color }[] | undefined
   private weaponHome!: { parent: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }
   private crown?: THREE.Group
   private cape?: THREE.Group
@@ -125,6 +132,7 @@ export class Human implements Performer {
   private gone: Partial<Record<Part, boolean>> = {}
   private armGrip = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3(1, 1, 1) }
   private aim?: [number, number]
+  private ownStretch = new THREE.Vector3(1, 1, 1)
   hitAt: Partial<Record<Act, number>> = {}
 
   constructor(kit: Kit, private look: Appearance, private king = true, private firearm = false) {
@@ -207,11 +215,13 @@ export class Human implements Performer {
     const grip = wpos(d(`${H} Finger2`)!).sub(wpos(hand)).multiplyScalar(0.9)
     const { group, reach } = this.king ? buildKingWeapon(look.side) : this.firearm ? buildGun(team.metal) : buildWeapon(look.weapon, team.metal)
     const stretch = group.scale.x
+    this.ownStretch.copy(group.scale)
     attach(group, hand, new THREE.Quaternion(), grip) // weapons are built pointing +X, "forward" at rest
     this.weapon = group
     this.weaponHome = { parent: hand, position: group.position.clone(), quaternion: group.quaternion.clone(), scale: group.scale.clone() }
     this.tip.position.x = reach / stretch
     group.add(this.tip)
+    this.own = { group, reach: reach / stretch }
 
     const arm = d('L UpperArm')!
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.018, 6, 14), new THREE.MeshLambertMaterial({ color: team.trim, emissive: team.trim, emissiveIntensity: 0.25 }))
@@ -313,8 +323,51 @@ export class Human implements Performer {
     this.shot('Fixing_Kneeling', 0.4 / d, 'Idle_Loop', p * p * (3 - 2 * p))
   }
 
-  point(at: 'head' | 'neck' | 'chest' | 'arm') {
-    return wpos(this.bone(at === 'head' ? 'Head' : at === 'neck' ? 'Neck' : at === 'chest' ? 'Spine2' : 'R Forearm')!)
+  point(at: BodyPoint) {
+    return wpos(this.bone(POINT[at])!)
+  }
+
+  arm(id?: WeaponId) {
+    if (id === this.armed) return
+    this.armed = id
+    let next = id ? this.arsenal.get(id) : this.own
+    if (!next) {
+      const built = buildArm(id!)
+      built.group.position.copy(this.weaponHome.position)
+      built.group.quaternion.copy(this.weaponHome.quaternion)
+      // The king's own weapon may be drawn larger than life; these are built to size.
+      built.group.scale.copy(this.weaponHome.scale).divide(this.ownStretch)
+      next = built
+      this.arsenal.set(id!, next)
+    }
+    this.weapon.removeFromParent()
+    this.weapon = next.group
+    this.weapon.visible = true
+    this.weaponHome.parent.add(this.weapon)
+    this.weapon.add(this.tip)
+    this.tip.position.x = next.reach
+  }
+
+  holding(shown: boolean) { this.weapon.visible = shown }
+
+  tint(color: number, amount: number) {
+    if (!this.shades) {
+      if (!amount) return
+      const found: NonNullable<Human['shades']> = []
+      // The weapon hangs off a hand bone, but it is not part of the body.
+      const armoury = new Set<THREE.Object3D>()
+      for (const g of [this.own, ...this.arsenal.values()]) g.group.traverse((o) => armoury.add(o))
+      this.body.traverse((o) => {
+        if (!(o instanceof THREE.Mesh) || armoury.has(o)) return
+        for (const mat of [o.material].flat() as THREE.MeshLambertMaterial[]) found.push({ mat, base: mat.color.clone(), glow: mat.emissive.clone() })
+      })
+      this.shades = found
+    }
+    const to = new THREE.Color(color)
+    for (const s of this.shades) {
+      s.mat.color.copy(s.base).lerp(to, amount)
+      s.mat.emissive.copy(s.glow).lerp(to, amount * 0.35)
+    }
   }
 
   /** Bake the triangles that move with a bone (and its children) into a loose object. */
@@ -362,7 +415,7 @@ export class Human implements Performer {
         piece.add(new THREE.Mesh(geo, copy))
       }
     })
-    if (part === 'head' && this.crown) {
+    if (part !== 'arm' && this.crown) {
       const crown = this.crown.clone()
       this.crown.updateWorldMatrix(true, false)
       this.crown.matrixWorld.decompose(crown.position, crown.quaternion, crown.scale)

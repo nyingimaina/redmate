@@ -237,8 +237,11 @@ export class BlockPerformer implements Performer {
     else at(sampleClip(attackClip('', 'blade'), (p.after ?? 0) > 0 ? 0.6 + 0.4 * p.after! : 0.6 * p.p))
     this.figure.root.updateMatrixWorld(true)
   }
-  point(at: 'head' | 'neck' | 'chest' | 'arm') {
-    const y = { head: 1.55, neck: 1.35, chest: 1.1, arm: 1.1 }[at]
+  arm() {}
+  holding() {}
+  tint() {}
+  point(at: 'head' | 'neck' | 'chest' | 'waist' | 'arm') {
+    const y = { head: 1.55, neck: 1.35, chest: 1.1, waist: 0.85, arm: 1.1 }[at]
     return this.figure.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, y, 0))
   }
   cut() { return undefined }

@@ -2,8 +2,10 @@
 // its files fail to load (fighter.ts) both answer it.
 import type * as THREE from 'three'
 import type { Act, Pose } from './duel'
+import type { WeaponId } from './finishers'
 
-export type Part = 'head' | 'arm'
+export type Part = 'head' | 'arm' | 'torso'
+export type BodyPoint = 'head' | 'neck' | 'chest' | 'waist' | 'arm'
 export interface Performer {
   readonly root: THREE.Group
   /** Far end of the weapon, for placing blows. */
@@ -12,7 +14,12 @@ export interface Performer {
   /** For each strike, how far through its clip the weapon connects (the stage works this out). */
   hitAt: Partial<Record<Act, number>>
   /** World position of a body point, in the current pose. */
-  point(at: 'head' | 'neck' | 'chest' | 'arm'): THREE.Vector3
+  point(at: BodyPoint): THREE.Vector3
+  /** Swap to a finishing weapon, or back to the king's own. */
+  arm(id?: WeaponId): void
+  holding(shown: boolean): void
+  /** Wash the whole body towards a colour: scorched, frozen. 0 puts it back. */
+  tint(color: number, amount: number): void
   /** A loose copy of a body part as posed right now; undefined if this body cannot come apart. */
   cut(part: Part): THREE.Group | undefined
   /** Hide the part (and hand the weapon to the loose arm), or put it back. */

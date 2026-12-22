@@ -85,3 +85,36 @@ export function bodyFall(c: Ctx, wet: boolean) {
   for (let i = 0; i < 6; i++) noise(c, { type: 'bandpass', f0: 1800 + c.rnd() * 2600, q: 9, at: 0.02 + c.rnd() * 0.3, dur: 0.05, gain: 0.22 })
   if (wet) for (let i = 0; i < 7; i++) tone(c, { f0: 500 + c.rnd() * 500, f1: 180, at: 0.3 + c.rnd() * 0.9, dur: 0.045, gain: 0.1 })
 }
+
+/** The noises of the finishing weapons. */
+export function weaponSound(c: Ctx, voice: 'saw' | 'blast' | 'fire' | 'beam' | 'ice' | 'zap' | 'void' | 'chain' | 'hum') {
+  if (voice === 'saw') {
+    tone(c, { type: 'sawtooth', f0: 62, f1: 118, dur: 0.9, gain: 0.45, a: 0.08, vib: { rate: 46, depth: 22 } })
+    noise(c, { type: 'bandpass', f0: 1500, f1: 2600, q: 2, dur: 0.9, gain: 0.55, a: 0.05, tremolo: { rate: 58, depth: 0.9 } })
+  } else if (voice === 'blast') {
+    noise(c, { type: 'lowpass', f0: 2600, f1: 90, dur: 1.2, gain: 1.6, a: 0.002 })
+    tone(c, { f0: 110, f1: 24, dur: 0.9, gain: 1.3, a: 0.002 })
+  } else if (voice === 'fire') {
+    noise(c, { kind: 'brown', type: 'lowpass', f0: 1400, f1: 500, dur: 1.4, gain: 1.2, a: 0.1, tremolo: { rate: 13, depth: 0.6 } })
+    noise(c, { type: 'highpass', f0: 4000, dur: 1.3, gain: 0.2, a: 0.1, tremolo: { rate: 31, depth: 1 } })
+  } else if (voice === 'beam') {
+    tone(c, { type: 'sawtooth', f0: 1700, f1: 220, dur: 0.6, gain: 0.25, a: 0.005 })
+    tone(c, { f0: 880, f1: 890, dur: 0.7, gain: 0.2, vib: { rate: 60, depth: 120 } })
+  } else if (voice === 'ice') {
+    noise(c, { type: 'highpass', f0: 5200, f1: 2400, dur: 0.8, gain: 0.4, a: 0.1 })
+    for (let i = 0; i < 12; i++) tone(c, { type: 'triangle', f0: 2400 + c.rnd() * 3600, at: c.rnd() * 0.6, dur: 0.09, gain: 0.12, a: 0.001 })
+  } else if (voice === 'zap') {
+    noise(c, { type: 'bandpass', f0: 3200, q: 1, dur: 1.1, gain: 0.7, a: 0.005, tremolo: { rate: 97, depth: 1 } })
+    tone(c, { type: 'square', f0: 110, dur: 1.1, gain: 0.3, vib: { rate: 23, depth: 70 } })
+  } else if (voice === 'void') {
+    tone(c, { f0: 220, f1: 28, dur: 1.5, gain: 0.8, a: 0.2 })
+    tone(c, { type: 'triangle', f0: 233, f1: 31, dur: 1.5, gain: 0.4, a: 0.2 })
+    noise(c, { kind: 'brown', type: 'bandpass', f0: 200, f1: 1600, q: 3, dur: 1.3, gain: 0.8, a: 0.9 })
+  } else if (voice === 'chain') {
+    for (let i = 0; i < 14; i++) tone(c, { type: 'triangle', f0: 1500 + c.rnd() * 1800, at: i * 0.028, dur: 0.05, gain: 0.18, a: 0.001 })
+    noise(c, { type: 'bandpass', f0: 700, f1: 2400, q: 2, dur: 0.4, gain: 0.3, a: 0.1 })
+  } else {
+    tone(c, { type: 'triangle', f0: 90, f1: 180, dur: 1.1, gain: 0.45, a: 0.3, vib: { rate: 7, depth: 14 } })
+    tone(c, { f0: 45, f1: 90, dur: 1.1, gain: 0.5, a: 0.3 })
+  }
+}
