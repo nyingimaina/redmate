@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Working Title</string>
-    <string name="title_activity_main">Working Title</string>
+    <string name="app_name">Kings Bleed</string>
+    <string name="title_activity_main">Kings Bleed</string>
     <string name="package_name">dev.workingtitle.chess</string>
     <string name="custom_url_scheme">dev.workingtitle.chess</string>
 </resources>

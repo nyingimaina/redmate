@@ -1,6 +1,6 @@
 {
   "appId": "dev.workingtitle.chess",
-  "appName": "Working Title",
+  "appName": "Kings Bleed",
   "webDir": "dist",
   "android": {
     "allowMixedContent": true,
