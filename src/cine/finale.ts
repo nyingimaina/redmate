@@ -7,6 +7,8 @@ import type { CineSpec } from './stage'
 
 export { playCinematic } from './stage'
 
+const FIREARMS = /musket|gun/ // roster weapon ids that fire a shot rather than loose a missile
+
 type Opts = Pick<CineSpec, 'gore' | 'volume'> & { pack: Parameters<typeof describeFinisher>[0]['pack'] }
 
 export function specForMate(ev: PlyEvent, roster: Roster, o: Opts): CineSpec {
@@ -20,6 +22,7 @@ export function specForMate(ev: PlyEvent, roster: Roster, o: Opts): CineSpec {
     victim: appearanceOf(victim, 'k', ev.mover === 'w' ? 'b' : 'w'),
     attackId: d.attackId, deathId: d.deathId, weapon: attacker?.weapon.class ?? 'blade',
     title: d.title, line: d.line, gore: o.gore, volume: o.volume,
+    firearm: FIREARMS.test(attacker?.weapon.id ?? ''),
   }
 }
 
@@ -28,7 +31,10 @@ export function specForPreview(roster: Roster, o: Opts): CineSpec {
   const all = Object.values(roster.characters)
   const side = Math.random() < 0.5 ? 'w' : 'b'
   const mine = all.filter((c) => c.id.startsWith(side + '-'))
-  const attacker = mine[Math.floor(Math.random() * mine.length)]!
+  // Gunners are rare in the roster; show one now and then so the preview can.
+  const gunners = mine.filter((c) => FIREARMS.test(c.weapon.id))
+  const pool = gunners.length && Math.random() < 0.3 ? gunners : mine
+  const attacker = pool[Math.floor(Math.random() * pool.length)]!
   const king = all.find((c) => c.id === (side === 'w' ? 'b-e8' : 'w-e1'))!
   const type = attacker.id.endsWith('1') || attacker.id.endsWith('8') ? ({ a: 'r', b: 'n', c: 'b', d: 'q', e: 'k', f: 'b', g: 'n', h: 'r' } as const)[attacker.id[2] as 'a'] : 'p'
   const id = pickFinisher((Math.random() * 2 ** 32) >>> 0, 1, attacker.weapon.class, 'k')
@@ -37,5 +43,6 @@ export function specForPreview(roster: Roster, o: Opts): CineSpec {
     attacker: appearanceOf(attacker, type, side), victim: appearanceOf(king, 'k', side === 'w' ? 'b' : 'w'),
     attackId: d.attackId, deathId: d.deathId, weapon: attacker.weapon.class,
     title: d.title, line: d.line, gore: o.gore, volume: o.volume,
+    firearm: FIREARMS.test(attacker.weapon.id),
   }
 }

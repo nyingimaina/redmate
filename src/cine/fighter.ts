@@ -3,6 +3,9 @@
 import * as THREE from 'three'
 import { shade, TEAM } from '../rig/appearance'
 import type { Appearance, JointValues } from '../rig/types'
+import type { WeaponClass } from '../core/types'
+import { attackClip, deathClip, REST, sampleClip } from '../rig/clips'
+import type { Performer } from './performer'
 
 const mats = new Map<string, THREE.MeshLambertMaterial>()
 const mat = (color: number, emissive = 0) => {
@@ -20,6 +23,18 @@ function part(geo: THREE.BufferGeometry, color: number, parent: THREE.Object3D, 
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d)
 const cyl = (r1: number, r2: number, h: number, seg = 7) => new THREE.CylinderGeometry(r1, r2, h, seg)
 const ball = (r: number) => new THREE.IcosahedronGeometry(r, 1)
+
+/** A weapon pointing along +X from the grip, and how far its business end reaches. */
+export function buildWeapon(kind: WeaponClass, metal: number) {
+  const group = new THREE.Group()
+  const wood = 0x5a3a22
+  let reach = 0.2
+  if (kind === 'blade') { part(box(0.82, 0.075, 0.025), metal, group, 0.47).material = mat(metal, 0x333333); part(box(0.05, 0.22, 0.06), 0xd9a21b, group, 0.06); part(cyl(0.025, 0.025, 0.14), 0x2b1c12, group, -0.03).rotation.z = -Math.PI / 2; reach = 0.88 }
+  else if (kind === 'blunt') { part(cyl(0.03, 0.03, 0.7), wood, group, 0.25).rotation.z = -Math.PI / 2; part(ball(0.13), metal, group, 0.62); reach = 0.7 }
+  else if (kind === 'polearm') { part(cyl(0.022, 0.022, 1.5), wood, group, 0.35).rotation.z = -Math.PI / 2; const t = part(new THREE.ConeGeometry(0.06, 0.24, 6), metal, group, 1.2); t.rotation.z = -Math.PI / 2; t.material = mat(metal, 0x333333); reach = 1.3 }
+  else if (kind === 'ranged') { const bow = part(new THREE.TorusGeometry(0.42, 0.022, 5, 18, Math.PI * 0.9), wood, group, -0.34); bow.rotation.z = -Math.PI * 0.45; reach = 0.15 }
+  return { group, reach }
+}
 
 export class Fighter {
   readonly root = new THREE.Group() // world placement + facing
@@ -104,17 +119,12 @@ export class Fighter {
     }
   }
 
-  /** Weapons point forward (+X) out of the hand so the swing reads from the side. */
   private weapon(elbow: THREE.Group, metal: number) {
-    const hand = new THREE.Group(); hand.position.y = -0.3; elbow.add(hand)
-    const wood = 0x5a3a22
-    let reach = 0.2
-    if (this.look.weapon === 'blade') { part(box(0.82, 0.075, 0.025), metal, hand, 0.47).material = mat(metal, 0x333333); part(box(0.05, 0.22, 0.06), 0xd9a21b, hand, 0.06); reach = 0.88 }
-    else if (this.look.weapon === 'blunt') { part(cyl(0.03, 0.03, 0.6), wood, hand, 0.3).rotation.z = -Math.PI / 2; part(ball(0.13), metal, hand, 0.62); reach = 0.7 }
-    else if (this.look.weapon === 'polearm') { part(cyl(0.022, 0.022, 1.5), wood, hand, 0.35).rotation.z = -Math.PI / 2; const t = part(new THREE.ConeGeometry(0.06, 0.24, 6), metal, hand, 1.2); t.rotation.z = -Math.PI / 2; t.material = mat(metal, 0x333333); reach = 1.3 }
-    else if (this.look.weapon === 'ranged') { const bow = part(new THREE.TorusGeometry(0.42, 0.022, 5, 18, Math.PI * 0.9), wood, hand, -0.34); bow.rotation.z = -Math.PI * 0.45; reach = 0.15 }
+    const { group, reach } = buildWeapon(this.look.weapon, metal)
+    group.position.y = -0.3
+    elbow.add(group)
     this.tip.position.x = reach
-    hand.add(this.tip)
+    group.add(this.tip)
   }
 
   /** Same sign convention as the paper-doll: + is away from the body / toward the facing direction. */
@@ -149,4 +159,29 @@ export class Fighter {
 export function disposeFighterMaterials() {
   for (const m of mats.values()) m.dispose()
   mats.clear()
+}
+
+export class BlockPerformer implements Performer {
+  private figure: Fighter
+  constructor(look: Appearance, private attackId: string, private deathId: string) { this.figure = new Fighter(look) }
+  get root() { return this.figure.root }
+  get tip() { return this.figure.tip }
+  walk(progress: number) {
+    const s = progress * 11
+    this.figure.pose({ ...REST, legF: 0.5 * Math.sin(s), legB: -0.5 * Math.sin(s), armB: 0.3 * Math.sin(s), armF: 0.25, torso: 0.08, hop: Math.abs(Math.sin(s)) * 2 })
+  }
+  idle(worldMs: number) { this.figure.pose({ ...REST, hop: Math.sin(worldMs / 420) * 0.4 }) }
+  private cowering(worldMs: number): JointValues { return { ...REST, armF: -0.15, armB: 0.9, torso: -0.14, head: -0.1 + Math.sin(worldMs / 420) * 0.03 } }
+  cower(worldMs: number) { this.figure.pose(this.cowering(worldMs)) }
+  attack(p: number) { this.figure.pose(sampleClip(attackClip(this.attackId, this.figure.look.weapon), p)) }
+  die(p: number, worldMs: number) {
+    const from = this.cowering(worldMs), d = sampleClip(deathClip(this.deathId), p)
+    const mixIn = Math.min(1, p * 6)
+    for (const k of Object.keys(d) as (keyof JointValues)[]) d[k] = from[k] * (1 - mixIn) + d[k] * mixIn
+    const flat = 1 - Math.max(0, (p - 0.5) * 2) // unbend on landing, so the body ends flat
+    d.torso *= flat; d.head *= flat
+    this.figure.pose(d)
+    this.figure.fall(Math.pow(Math.max(0, (p - 0.25) / 0.75), 2))
+  }
+  dispose() { this.figure.dispose() }
 }
