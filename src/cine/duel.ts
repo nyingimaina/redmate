@@ -220,7 +220,9 @@ export function actorsAt(d: Duel, w: number, idle = 0): Record<Color, Actor> {
   if (w < d.finishAt) {
     const u = w - d.drawAt
     a.empty = u < 0
-    if (u >= 0) a.pose = { act: 'heavy', p: 0.4 * smooth(ramp(u, 0, (d.finishAt - d.drawAt) * 0.45)), mix: ramp(u, 0, 250) * (1 - ramp(u, d.finishAt - d.drawAt - 150, d.finishAt - d.drawAt)), aim: [0.25, 1] }
+    // A gun comes up once and stays up: a flourish first and then taking aim reads as doing it twice.
+    if (u >= 0 && finisher(plan.finisher).move === 'shoot') a.pose = { act: 'thrust', p: 1, mix: smooth(ramp(u, 0, 700)), aim: [1, 0] }
+    else if (u >= 0) a.pose = { act: 'heavy', p: 0.4 * smooth(ramp(u, 0, (d.finishAt - d.drawAt) * 0.45)), mix: ramp(u, 0, 250) * (1 - ramp(u, d.finishAt - d.drawAt - 150, d.finishAt - d.drawAt)), aim: [0.25, 1] }
   } else {
     const def = finisher(plan.finisher)
     const dies = smooth(ramp(k, KILL + 700, KILL + 2300))
@@ -246,7 +248,8 @@ export function actorsAt(d: Duel, w: number, idle = 0): Record<Color, Actor> {
         : { act: 'thrust', p: smooth(ramp(k, KILL - 250, KILL)), after: 0.3 * ramp(k, KILL + 900, KILL + 1500), mix: 1 - ramp(k, KILL + 1500, KILL + 1900), aim: [0.35, -1] }
       a.lunge = smooth(ramp(k, 0, KILL - 250)) * (1 - smooth(ramp(k, KILL + 900, KILL + 1600)))
     } else if (def.move === 'shoot' || def.move === 'cast') { // stand off, level it, and let it rip
-      a.pose = { act: 'thrust', p: smooth(ramp(k, 150, 650)), after: 0.25 * ramp(k, KILL + 1000, KILL + 1600), mix: ramp(k, 100, 350) * (1 - ramp(k, KILL + 1500, KILL + 1900)), aim: def.move === 'cast' ? [0.8, 0.45] : [1, 0] }
+      const up = def.move === 'shoot' // already aiming: hold it there
+      a.pose = { act: 'thrust', p: up ? 1 : smooth(ramp(k, 150, 650)), after: up ? 0 : 0.25 * ramp(k, KILL + 1000, KILL + 1600), mix: (up ? 1 : ramp(k, 100, 350)) * (1 - ramp(k, KILL + 1500, KILL + 1900)), aim: def.move === 'cast' ? [0.8, 0.45] : [1, 0] }
       const fired = fireAt(d) - d.finishAt
       if (def.voice === 'gun') a.lean = 0.12 * ramp(k, fired, fired + 60) * (1 - ramp(k, fired + 60, fired + 400)) * (plan.winner === 'w' ? 1 : -1) // recoil
     } else if (def.move === 'throw') {
