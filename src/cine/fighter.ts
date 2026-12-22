@@ -6,6 +6,7 @@ import type { Appearance, JointValues } from '../rig/types'
 import type { WeaponClass } from '../core/types'
 import { attackClip, deathClip, REST, sampleClip } from '../rig/clips'
 import type { Performer } from './performer'
+import type { Pose } from './duel'
 
 const mats = new Map<string, THREE.MeshLambertMaterial>()
 const mat = (color: number, emissive = 0) => {
@@ -74,6 +75,23 @@ export function buildWeapon(kind: WeaponClass, metal: number) {
     reach = 0.1
   }
   return { group, reach }
+}
+
+/** The kings' own weapons, so the two are never confused: White a greatsword, Black a war axe. */
+export function buildKingWeapon(side: 'w' | 'b') {
+  if (side === 'w') {
+    const { group } = buildWeapon('blade', 0xf2f6ff)
+    group.scale.set(1.22, 1.3, 1.3)
+    return { group, reach: 0.9 }
+  }
+  const group = new THREE.Group()
+  const iron = 0x3c4049, edge = 0xaab0bb
+  group.add(bar(0.026, 1.1, 0x241610, 0.3), bar(0.033, 0.18, 0x5a0d12, -0.06), bar(0.036, 0.05, iron, -0.27))
+  group.add(plate([[0.66, 0.02], [0.6, 0.2], [0.68, 0.3], [0.86, 0.29], [0.97, 0.17], [0.85, 0.02]], 0.02, edge, 0x1a1a1a)) // the bit
+  group.add(plate([[0.72, -0.02], [0.76, -0.17], [0.8, -0.02]], 0.03, iron)) // back spike
+  group.add(plate([[0.84, -0.028], [1.06, 0], [0.84, 0.028]], 0.02, edge)) // top spike
+  group.add(bar(0.04, 0.2, iron, 0.76))
+  return { group, reach: 0.9 }
 }
 
 export class Fighter {
@@ -201,28 +219,29 @@ export function disposeFighterMaterials() {
   mats.clear()
 }
 
+/** The stand-in king if the realistic models cannot load. It cannot be cut apart. */
 export class BlockPerformer implements Performer {
   private figure: Fighter
-  constructor(look: Appearance, private attackId: string, private deathId: string) { this.figure = new Fighter(look) }
+  hitAt = {}
+  constructor(look: Appearance) { this.figure = new Fighter(look) }
   get root() { return this.figure.root }
   get tip() { return this.figure.tip }
-  walk(progress: number) {
-    const s = progress * 11
-    this.figure.pose({ ...REST, legF: 0.5 * Math.sin(s), legB: -0.5 * Math.sin(s), armB: 0.3 * Math.sin(s), armF: 0.25, torso: 0.08, hop: Math.abs(Math.sin(s)) * 2 })
+  pose(p: Pose) {
+    const at = (j: JointValues) => this.figure.pose(j)
+    this.figure.fall(0)
+    if (p.act === 'walk') { const s = p.p * 5; at({ ...REST, legF: 0.5 * Math.sin(s), legB: -0.5 * Math.sin(s), armF: 0.25, torso: 0.08, hop: Math.abs(Math.sin(s)) * 2 }) }
+    else if (p.act === 'guard') at({ ...REST, hop: Math.sin(p.p * 2.4) * 0.4 })
+    else if (p.act === 'kneel') at({ ...REST, legF: 1.1 * p.mix, legB: -0.3 * p.mix, torso: 0.45 * p.mix, head: 0.4 * p.mix, hop: -10 * p.mix })
+    else if (p.act === 'die') { at(sampleClip(deathClip(''), p.p)); this.figure.fall(Math.pow(Math.max(0, (p.p - 0.25) / 0.75), 2)) }
+    else if (p.act === 'block' || p.act === 'hurt' || p.act === 'hurtHead' || p.act === 'knock' || p.act === 'roll') at({ ...REST, torso: -0.2 * p.mix, armF: 0.9 * p.mix, head: -0.1 * p.mix })
+    else at(sampleClip(attackClip('', 'blade'), (p.after ?? 0) > 0 ? 0.6 + 0.4 * p.after! : 0.6 * p.p))
+    this.figure.root.updateMatrixWorld(true)
   }
-  idle(worldMs: number) { this.figure.pose({ ...REST, hop: Math.sin(worldMs / 420) * 0.4 }) }
-  private cowering(worldMs: number): JointValues { return { ...REST, armF: -0.15, armB: 0.9, torso: -0.14, head: -0.1 + Math.sin(worldMs / 420) * 0.03 } }
-  cower(worldMs: number) { this.figure.pose(this.cowering(worldMs)) }
-  attack(p: number) { this.figure.pose(sampleClip(attackClip(this.attackId, this.figure.look.weapon), p)) }
-  die(p: number, worldMs: number) {
-    const from = this.cowering(worldMs), d = sampleClip(deathClip(this.deathId), p)
-    const mixIn = Math.min(1, p * 6)
-    for (const k of Object.keys(d) as (keyof JointValues)[]) d[k] = from[k] * (1 - mixIn) + d[k] * mixIn
-    const flat = 1 - Math.max(0, (p - 0.5) * 2) // unbend on landing, so the body ends flat
-    d.torso *= flat; d.head *= flat
-    this.figure.pose(d)
-    this.figure.fall(Math.pow(Math.max(0, (p - 0.25) / 0.75), 2))
+  point(at: 'head' | 'neck' | 'chest' | 'arm') {
+    const y = { head: 1.55, neck: 1.35, chest: 1.1, arm: 1.1 }[at]
+    return this.figure.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, y, 0))
   }
-  kneel(p: number) { this.figure.pose({ ...REST, legF: 1.1 * p, legB: -0.3 * p, torso: 0.45 * p, head: 0.4 * p, hop: -10 * p }) }
+  cut() { return undefined }
+  setCut() {}
   dispose() { this.figure.dispose() }
 }

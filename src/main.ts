@@ -16,6 +16,8 @@ import { Music } from './audio/music'
 import { RECIPES } from './audio/recipes'
 import { DomPresenter } from './presenters/dom'
 import { buzz, setHaptics } from './ui/haptics'
+import { gameStats } from './core/stats'
+import { curtainSound, raiseCurtain } from './ui/curtain'
 import { ChessClock, CONTROLS, formatClock, parseControl } from './core/clock'
 import { tick, tickGap } from './audio/tick'
 import type { GoreLevel, StyledPresenter, WeaponPack } from './presenters/types'
@@ -33,20 +35,26 @@ void engine('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 1)
 
 // ---- 3D end scene: lazy-loaded, plays when a game ends and before the cheers ----
 const loadCine = () => import('./cine/finale')
+/** Fetch the duel's code and models while the game is being played, so the end has less to wait for. */
+const warmCine = () => { if ($<HTMLInputElement>('cine').checked) void loadCine().then((c) => c.loadHumans()).catch(() => {}) }
 const cineOpts = () => ({
   gore: $<HTMLSelectElement>('gore').value as GoreLevel,
-  pack: $<HTMLSelectElement>('pack').value as WeaponPack,
   volume: $<HTMLInputElement>('sound').checked ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
-  replay: $<HTMLInputElement>('reel').checked,
 })
 async function playScene(kind: 'end' | 'preview') {
   if (!game) return
-  const c = await loadCine()
-  const specs = kind === 'end' ? c.specsForGame(game.log, game.roster, cineOpts()) : c.specsForPreview(game.log, game.roster, cineOpts())
-  if (!specs.length) return
+  const king = (id: string, side: string) => game!.roster.characters[id]?.name ?? side
   sfx.unlock()
-  music.duck(10_000 + specs.length * 2500)
-  await c.playCinematic(specs, sfx.context)
+  const lift = raiseCurtain(king('w-e1', 'White'), king('b-e8', 'Black'), gameStats(game.log, game.roster, performance.now() - startedAt))
+  sfx.run(curtainSound)
+  music.duck(30_000)
+  try {
+    const c = await loadCine()
+    const spec = kind === 'end' ? c.specForGame(game.log, game.roster, cineOpts()) : c.specForPreview(game.roster, cineOpts())
+    if (spec) await c.playCinematic(spec, sfx.context, lift)
+  } finally {
+    void lift()
+  }
 }
 
 const addMove = (san: string, captured: boolean) => {
@@ -89,7 +97,7 @@ function applySettings(p: StyledPresenter) {
   p.gore = $<HTMLSelectElement>('gore').value as GoreLevel
   p.pack = $<HTMLSelectElement>('pack').value as WeaponPack
   p.alwaysSkip = $<HTMLInputElement>('skipall').checked
-  p.onPly = (ev) => { if (ev.mate) { buzz('mate'); if ($<HTMLInputElement>('cine').checked) void loadCine() } addMove(ev.san, !!ev.captured); strips.ply(ev); music.update(moodOf(ev)) } // soundtrack follows who is winning + how close the end is
+  p.onPly = (ev) => { if (ev.mate) buzz('mate'); addMove(ev.san, !!ev.captured); strips.ply(ev); music.update(moodOf(ev)) } // soundtrack follows who is winning + how close the end is
   p.onCue = (id) => {
     if (id === 'stop') sfx.stop()
     else if (id.startsWith('gameover:')) {
@@ -140,6 +148,7 @@ const net = (text: string, bad = false) => {
 
 let game: Game | undefined
 let mine: Color = 'w' // the side this device plays (not used in hot-seat)
+let startedAt = 0
 let session: PeerSession | undefined // the line to another device, while there is one
 
 /** One tap from here to a game: find an opponent, then the inviter deals. */
@@ -224,6 +233,8 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
   const control = parseControl(tc)
   if (control) clock = new ChessClock(control)
   game = new Game({ seats, presenter: view, transport, seed, history, clock, peer: !!peer })
+  startedAt = performance.now()
+  setTimeout(warmCine, 2000)
   for (const ev of game.log) if (ev.kind === 'ply') { addMove(ev.san, !!ev.captured); strips.ply(ev) }
   void game.run().catch((e) => console.error(e))
 }

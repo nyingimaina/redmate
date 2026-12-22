@@ -55,6 +55,17 @@ export function impactSound(c: Ctx, kind: ImpactKind, wet: boolean) {
   }
 }
 
+/** Blade on blade: a hard click, then two clashing rings that die away. */
+export function clang(c: Ctx) {
+  noise(c, { type: 'highpass', f0: 3500, dur: 0.03, gain: 0.9, a: 0.001 })
+  for (const [f, g] of [[1180, 0.22], [1730, 0.18], [2930, 0.12], [4210, 0.07]] as const) tone(c, { type: 'triangle', f0: f * (0.96 + c.rnd() * 0.08), f1: f * 0.985, dur: 0.55, gain: g, a: 0.001 })
+  thud(c, 0.25)
+}
+
+export function swoosh(c: Ctx) {
+  noise(c, { type: 'bandpass', f0: 500, f1: 2600, q: 2.5, dur: 0.24, gain: 0.4, a: 0.09 })
+}
+
 export function gunshot(c: Ctx) {
   noise(c, { type: 'highpass', f0: 900, dur: 0.05, gain: 1.4, a: 0.001 })
   noise(c, { type: 'lowpass', f0: 3200, f1: 300, dur: 0.45, gain: 1.1, a: 0.001 })

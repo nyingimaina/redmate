@@ -35,7 +35,7 @@ class Look {
   private frames = new Map<Pose, Texture[]>()
 
   constructor(kit: Kit, private look: Appearance, private set: ReturnType<typeof studio>) {
-    this.human = new Human(kit, look, '')
+    this.human = new Human(kit, look, false)
     this.human.root.rotation.y = -0.55 // three-quarter view: faces the way it fights, but shows a face
   }
 
@@ -55,9 +55,9 @@ class Look {
     const h = this.human
     if (pose === 'walk') h.walk(u * 0.43)
     else if (pose === 'attack') h.attack(u)
-    else if (pose === 'hurt') h.die(u * 0.4, 0) // the stagger only; the board does the falling
+    else if (pose === 'hurt') h.die(u * 0.4) // the stagger only; the board does the falling
     else if (pose === 'mourn') h.kneel(1)
-    else h.cower(0) // the relaxed standing clip: taller and easier to read than a fighting crouch
+    else h.cower() // the relaxed standing clip: taller and easier to read than a fighting crouch
     this.set.renderer.render(this.set.scene, this.set.camera)
     const gl = this.set.renderer.domElement
     const canvas = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c }

@@ -7,9 +7,10 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { TEAM } from '../rig/appearance'
 import type { Appearance } from '../rig/types'
+import { buildKingWeapon, buildWeapon } from './fighter'
+import type { Part, Performer } from './performer'
+import type { Act, Pose } from './duel'
 import type { WeaponClass } from '../core/types'
-import { buildWeapon } from './fighter'
-import type { Performer } from './performer'
 
 interface Kit {
   bodies: Record<'m' | 'f', { model: THREE.Group; maps: Record<string, THREE.Texture> }>
@@ -47,19 +48,6 @@ async function load(): Promise<Kit> {
   return { bodies: { m, f }, source: a.scene, clips: [...a.animations, ...b.animations] }
 }
 
-/** A long gun pointing along +X from the grip. */
-function buildGun(metal: number) {
-  const group = new THREE.Group()
-  const piece = (w: number, h: number, d: number, color: number, x: number, y: number) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }))
-    m.position.set(x, y, 0); group.add(m)
-  }
-  piece(0.72, 0.035, 0.035, metal, 0.38, 0.045) // barrel
-  piece(0.42, 0.05, 0.05, 0x5a3a22, 0.16, 0.01) // fore-stock
-  piece(0.22, 0.09, 0.045, 0x4a2f1b, -0.12, -0.02) // butt
-  return { group, reach: 0.76 }
-}
-
 /** source bone, target bone, and the child each uses to define which way the bone points. */
 const MAP: [string, string, string?, string?][] = [
   ['pelvis', 'Pelvis', 'spine_01', 'Spine'], ['spine_01', 'Spine', 'spine_02', 'Spine1'], ['spine_02', 'Spine1', 'spine_03', 'Spine2'],
@@ -93,7 +81,28 @@ function yawToX(get: (n: string) => THREE.Object3D | undefined, foot: string[], 
   return Math.atan2(d.z, d.x)
 }
 
-const CLIP_FOR: Record<WeaponClass, string[]> = { blade: ['Sword_Attack', 'Sword_Regular_A'], blunt: ['Sword_Regular_B', 'Sword_Attack'], polearm: ['Sword_Regular_A'], ranged: ['Spell_Simple_Shoot'], unarmed: ['Melee_Hook', 'Punch_Cross'] }
+const CLIP: Record<Act, string> = {
+  guard: 'Sword_Idle', walk: 'Walk_Loop', slashA: 'Sword_Regular_A', slashB: 'Sword_Regular_B', slashC: 'Sword_Regular_C', heavy: 'Sword_Attack', thrust: 'Punch_Cross', shove: 'Melee_Hook',
+  block: 'Sword_Block', hurt: 'Hit_Chest', hurtHead: 'Hit_Head', knock: 'Hit_Knockback', roll: 'Roll', die: 'Death01', kneel: 'Fixing_Kneeling',
+}
+/** The bone each severable part hangs from (the arm goes at the elbow, weapon and all). */
+const CUT_AT: Record<Part, string> = { head: 'Head', arm: 'R Forearm' }
+
+/** A long gun pointing along +X from the grip. */
+function buildGun(metal: number) {
+  const group = new THREE.Group()
+  const piece = (w: number, h: number, d: number, color: number, x: number, y: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }))
+    m.position.set(x, y, 0); group.add(m)
+  }
+  piece(0.72, 0.035, 0.035, metal, 0.38, 0.045) // barrel
+  piece(0.42, 0.05, 0.05, 0x5a3a22, 0.16, 0.01) // fore-stock
+  piece(0.22, 0.09, 0.045, 0x4a2f1b, -0.12, -0.02) // butt
+  return { group, reach: 0.76 }
+}
+
+/** Attack clip per weapon class, for the soldiers (the 2D sprites). */
+const SOLDIER_ATTACK: Record<WeaponClass, string> = { blade: 'Sword_Regular_A', blunt: 'Sword_Regular_B', polearm: 'Sword_Regular_A', ranged: 'Spell_Simple_Shoot', unarmed: 'Melee_Hook' }
 
 interface Link { src: THREE.Object3D; dst: THREE.Object3D; srcRestInv: THREE.Quaternion; dstAligned: THREE.Quaternion }
 
@@ -106,15 +115,25 @@ export class Human implements Performer {
   private actions = new Map<string, THREE.AnimationAction>()
   private links: Link[] = []
   private pelvis: { src: THREE.Object3D; dst: THREE.Object3D; srcRest: THREE.Vector3; dstRest: THREE.Vector3; ratio: number }
-  private attackName: string
-  private gun?: THREE.Object3D
+  private bone: (name: string) => THREE.Object3D | undefined
+  private body: THREE.Group
+  private weapon!: THREE.Group
+  private weaponHome!: { parent: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }
+  private crown?: THREE.Group
+  private cape?: THREE.Group
+  private loose: Partial<Record<Part, THREE.Group>> = {}
+  private gone: Partial<Record<Part, boolean>> = {}
+  private armGrip = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3(1, 1, 1) }
+  private aim?: [number, number]
+  hitAt: Partial<Record<Act, number>> = {}
 
-  constructor(kit: Kit, look: Appearance, attackId: string, private firearm = false) {
+  constructor(kit: Kit, private look: Appearance, private king = true, private firearm = false) {
     const { model, maps } = kit.bodies[look.gender]
     const body = SkeletonUtils.clone(model) as THREE.Group
     const team = TEAM[look.side]
-    // One uniform, two armies: ivory-sand for White, deep oxblood for Black.
-    const tint = look.side === 'w' ? new THREE.Color().setRGB(1.9, 1.75, 1.35) : new THREE.Color().setRGB(0.5, 0.2, 0.22)
+    // One uniform, two armies: ivory for White, red for Black, and stronger still for the kings.
+    const [r, g, b] = look.side === 'w' ? (king ? [2.3, 2.15, 1.75] : [1.9, 1.75, 1.35]) : king ? [0.75, 0.1, 0.12] : [0.5, 0.2, 0.22]
+    const tint = new THREE.Color().setRGB(r!, g!, b!)
     body.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return
       o.frustumCulled = false
@@ -135,10 +154,9 @@ export class Human implements Performer {
     this.srcRig.add(source)
     this.mixer = new THREE.AnimationMixer(source)
     for (const c of kit.clips) this.actions.set(c.name, this.mixer.clipAction(c))
-    const options = CLIP_FOR[look.weapon]
-    this.attackName = firearm ? 'Pistol_Shoot' : options[[...attackId].reduce((n, c) => n + c.charCodeAt(0), 0) % options.length]!
-
     const s = index(source), d = index(body)
+    this.bone = d
+    this.body = body
     this.srcRig.updateMatrixWorld(true)
     this.rig.updateMatrixWorld(true)
     this.srcRig.rotation.y = yawToX(s, ['foot_l', 'foot_r'], ['ball_l', 'ball_r'])
@@ -173,37 +191,59 @@ export class Human implements Performer {
     this.dress(d, look, team)
   }
 
-  /** Weapon in the right hand, a team armband, and a crown for the king. */
+  /** The king's weapon, a team armband, a tall crown and a cape. */
   private dress(d: (n: string) => THREE.Object3D | undefined, look: Appearance, team: (typeof TEAM)['w' | 'b']) {
     const attach = (obj: THREE.Object3D, bone: THREE.Object3D, worldQuat: THREE.Quaternion, offset = new THREE.Vector3()) => {
       // Place in world terms, then let the bone carry it (undoing the FBX's centimetre scale).
       const s = bone.getWorldScale(new THREE.Vector3())
-      obj.scale.set(1 / s.x, 1 / s.y, 1 / s.z)
+      obj.scale.set(obj.scale.x / s.x, obj.scale.y / s.y, obj.scale.z / s.z)
       obj.quaternion.copy(wquat(bone).invert().multiply(worldQuat))
       obj.position.copy(bone.worldToLocal(wpos(bone).add(offset)))
       bone.add(obj)
     }
-    // The shooting clip holds out the left arm, so the bow goes there.
-    const H = look.weapon === 'ranged' && !this.firearm ? 'L' : 'R'
+    // The soldiers' shooting clip holds out the left arm, so a bow goes there.
+    const H = !this.king && look.weapon === 'ranged' && !this.firearm ? 'L' : 'R'
     const hand = d(`${H} Hand`)!
     const grip = wpos(d(`${H} Finger2`)!).sub(wpos(hand)).multiplyScalar(0.9)
-    const { group, reach } = this.firearm ? buildGun(team.metal) : buildWeapon(look.weapon, team.metal)
-    const fwd = new THREE.Quaternion() // weapons are built pointing +X, which is "forward" at rest
-    attach(group, hand, fwd, grip)
-    if (this.firearm) this.gun = group
-    this.tip.position.x = reach
+    const { group, reach } = this.king ? buildKingWeapon(look.side) : this.firearm ? buildGun(team.metal) : buildWeapon(look.weapon, team.metal)
+    const stretch = group.scale.x
+    attach(group, hand, new THREE.Quaternion(), grip) // weapons are built pointing +X, "forward" at rest
+    this.weapon = group
+    this.weaponHome = { parent: hand, position: group.position.clone(), quaternion: group.quaternion.clone(), scale: group.scale.clone() }
+    this.tip.position.x = reach / stretch
     group.add(this.tip)
+
     const arm = d('L UpperArm')!
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.018, 6, 14), new THREE.MeshLambertMaterial({ color: team.trim, emissive: team.trim, emissiveIntensity: 0.25 }))
     const along = wpos(d('L Forearm')!).sub(wpos(arm))
     attach(band, arm, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), along.clone().normalize()), along.multiplyScalar(0.45))
-    if (look.pieceType === 'k' || look.pieceType === 'q') {
-      const gold = new THREE.MeshLambertMaterial({ color: 0xd9a21b, emissive: 0x3a2600 })
-      const crown = new THREE.Group()
-      crown.add(new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.125, 0.06, 12, 1, true), gold))
-      for (let i = 0; i < 8; i++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09, 5), gold); sp.position.set(Math.cos(i * Math.PI / 4) * 0.128, 0.07, Math.sin(i * Math.PI / 4) * 0.128); crown.add(sp) }
-      attach(crown, d('Head')!, new THREE.Quaternion(), new THREE.Vector3(0, 0.2 * look.scale, 0))
+
+    if (look.pieceType !== 'k' && look.pieceType !== 'q') return
+    const gold = look.side === 'w' ? new THREE.MeshLambertMaterial({ color: 0xf2bc2c, emissive: 0x5a3c00 }) : new THREE.MeshLambertMaterial({ color: 0x1c1c22, emissive: 0x2a0206 })
+    const point = look.side === 'w' ? gold : new THREE.MeshLambertMaterial({ color: 0xd8101f, emissive: 0x70040a })
+    const crown = new THREE.Group()
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.138, 0.085, 14, 1, true), gold)
+    ring.material.side = THREE.DoubleSide
+    crown.add(ring)
+    for (let i = 0; i < 8; i++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.034, i % 2 ? 0.11 : 0.17, 5), point); sp.position.set(Math.cos(i * Math.PI / 4) * 0.142, i % 2 ? 0.095 : 0.125, Math.sin(i * Math.PI / 4) * 0.142); crown.add(sp) }
+    attach(crown, d('Head')!, new THREE.Quaternion(), new THREE.Vector3(0, 0.21, 0))
+    this.crown = crown
+    if (!this.king) return
+
+    const cloth = new THREE.PlaneGeometry(0.62, 0.98, 6, 8)
+    const at = cloth.getAttribute('position') as THREE.BufferAttribute
+    for (let i = 0; i < at.count; i++) { // flare toward the hem and fold the cloth
+      const x = at.getX(i), down = 0.49 - at.getY(i)
+      at.setXYZ(i, x * (0.75 + down * 0.6), at.getY(i), Math.sin(x * 22) * 0.025 * down - down * 0.16)
     }
+    cloth.computeVertexNormals()
+    const cape = new THREE.Mesh(cloth, new THREE.MeshLambertMaterial({ color: look.side === 'w' ? 0xf6efe0 : 0x8a0614, side: THREE.DoubleSide }))
+    cape.rotation.y = Math.PI / 2 // across the shoulders, seen from the side
+    const hang = new THREE.Group()
+    hang.add(cape)
+    cape.position.y = -0.47
+    this.cape = hang
+    attach(hang, d('Spine2')!, new THREE.Quaternion(), new THREE.Vector3(-0.17, 0.17, 0))
   }
 
   /** Blend of clips at explicit times -> source pose -> target bones. */
@@ -231,32 +271,123 @@ export class Human implements Performer {
       l.dst.quaternion.copy(wquat(l.dst.parent!).invert().multiply(q))
       l.dst.updateWorldMatrix(false, false)
     }
-    // Keep a gun level and on target: the actor faces +X here, so cancel the hand's rotation.
-    if (this.gun) this.gun.quaternion.copy(wquat(this.gun.parent!).invert())
+    // A thrust points the weapon where it is told (the actor faces +X here); otherwise the hand decides.
+    if (this.weapon.parent === this.weaponHome.parent) {
+      if (this.aim) this.weapon.quaternion.copy(wquat(this.weapon.parent).invert().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(this.aim[1], this.aim[0]))))
+      else this.weapon.quaternion.copy(this.weaponHome.quaternion)
+    }
+    // Cloth hangs with gravity however the body bends.
+    if (this.cape) this.cape.quaternion.copy(wquat(this.cape.parent!).invert())
     this.root.parent = parent; this.root.position.copy(pos); this.root.quaternion.copy(quat)
     this.root.updateMatrixWorld(true)
   }
 
-  private loop(name: string, seconds: number) {
-    return seconds % this.actions.get(name)!.getClip().duration
+  pose(pose: Pose) {
+    const name = CLIP[pose.act], d = this.actions.get(name)!.getClip().duration
+    let at: number
+    if (pose.act === 'walk' || pose.act === 'guard') at = pose.p % d
+    else if (pose.act === 'kneel') at = 0.4 // one frame: down on a knee, hands still
+    else if (pose.after === undefined) at = pose.p * d
+    else {
+      const hit = this.hitAt[pose.act] ?? 0.5
+      at = (pose.after > 0 ? hit + (1 - hit) * pose.after : hit * pose.p) * d
+    }
+    const w = Math.max(0, Math.min(1, pose.mix))
+    const base = this.actions.get('Sword_Idle')!.getClip().duration
+    this.aim = pose.aim
+    this.set(pose.act === 'guard' ? [[name, at, 1]] : [['Sword_Idle', (at % base), 1 - w], [name, at, w]])
   }
-  walk(progress: number) { this.set([['Walk_Loop', this.loop('Walk_Loop', progress * 2.4), 1]]) }
-  idle(worldMs: number) { this.set([['Sword_Idle', this.loop('Sword_Idle', worldMs / 1000), 1]]) }
-  cower(worldMs: number) { this.set([['Idle_Loop', this.loop('Idle_Loop', worldMs / 1000), 1]]) }
-  attack(p: number) {
-    const d = this.actions.get(this.attackName)!.getClip().duration
-    const w = Math.min(1, p * 8) // ease out of the walk
-    this.set([['Sword_Idle', 0, 1 - w], [this.attackName, p * d, w]])
+
+  // The soldiers' poses, for the 2D sprites.
+  private shot(name: string, p: number, from = 'Sword_Idle', mix = 1) {
+    const d = this.actions.get(name)!.getClip().duration
+    this.aim = this.firearm && name === 'Pistol_Shoot' ? [1, 0] : undefined // keep a gun level
+    this.set([[from, 0, 1 - mix], [name, p * d, mix]])
   }
-  die(p: number, worldMs: number) {
-    const d = this.actions.get('Death01')!.getClip().duration
-    const w = Math.min(1, p * 5)
-    this.set([['Idle_Loop', this.loop('Idle_Loop', worldMs / 1000), 1 - w], ['Death01', p * d, w]])
-  }
+  walk(progress: number) { this.shot('Walk_Loop', ((progress * 2.4) / this.actions.get('Walk_Loop')!.getClip().duration) % 1) }
+  cower() { this.shot('Idle_Loop', 0) }
+  attack(p: number) { this.shot(this.firearm ? 'Pistol_Shoot' : SOLDIER_ATTACK[this.look.weapon], p, 'Sword_Idle', Math.min(1, p * 8)) }
+  die(p: number) { this.shot('Death01', p, 'Idle_Loop', Math.min(1, p * 5)) }
   kneel(p: number) {
-    // Frame held early in the clip: down on one knee, hands still.
-    const w = p * p * (3 - 2 * p)
-    this.set([['Idle_Loop', 0, 1 - w], ['Fixing_Kneeling', 0.4, w]])
+    const d = this.actions.get('Fixing_Kneeling')!.getClip().duration
+    this.shot('Fixing_Kneeling', 0.4 / d, 'Idle_Loop', p * p * (3 - 2 * p))
   }
+
+  point(at: 'head' | 'neck' | 'chest' | 'arm') {
+    return wpos(this.bone(at === 'head' ? 'Head' : at === 'neck' ? 'Neck' : at === 'chest' ? 'Spine2' : 'R Forearm')!)
+  }
+
+  /** Bake the triangles that move with a bone (and its children) into a loose object. */
+  cut(part: Part) {
+    const joint = this.bone(CUT_AT[part])!
+    const under = new Set<THREE.Object3D>()
+    joint.traverse((o) => under.add(o))
+    const origin = wpos(joint)
+    const piece = new THREE.Group()
+    piece.position.copy(origin)
+    this.root.updateMatrixWorld(true)
+    const v = new THREE.Vector3()
+    this.body.traverse((o) => {
+      if (!(o instanceof THREE.SkinnedMesh)) return
+      const g = o.geometry as THREE.BufferGeometry
+      const si = g.getAttribute('skinIndex'), sw = g.getAttribute('skinWeight'), pos = g.getAttribute('position'), uv = g.getAttribute('uv')
+      const moves = (i: number) => {
+        let best = 0, weight = -1
+        for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > weight) { weight = sw.getComponent(i, k); best = si.getComponent(i, k) }
+        return under.has(o.skeleton.bones[best]!)
+      }
+      const count = g.index ? g.index.count : pos.count
+      const vertex = (i: number) => (g.index ? g.index.getX(i) : i)
+      const materials = [o.material].flat()
+      for (const group of g.groups.length ? g.groups : [{ start: 0, count, materialIndex: 0 }]) {
+        const material = materials[group.materialIndex ?? 0]!
+        if (!material.visible) continue
+        const points: number[] = [], uvs: number[] = []
+        for (let i = group.start; i + 2 < Math.min(group.start + group.count, count); i += 3) {
+          const tri = [vertex(i), vertex(i + 1), vertex(i + 2)]
+          if (!tri.every(moves)) continue
+          for (const j of tri) {
+            o.applyBoneTransform(j, v.fromBufferAttribute(pos, j)).applyMatrix4(o.matrixWorld).sub(origin)
+            points.push(v.x, v.y, v.z)
+            if (uv) uvs.push(uv.getX(j), uv.getY(j))
+          }
+        }
+        if (!points.length) continue
+        const geo = new THREE.BufferGeometry()
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+        if (uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+        geo.computeVertexNormals()
+        const copy = material.clone() as THREE.MeshLambertMaterial
+        copy.side = THREE.DoubleSide
+        piece.add(new THREE.Mesh(geo, copy))
+      }
+    })
+    if (part === 'head' && this.crown) {
+      const crown = this.crown.clone()
+      this.crown.updateWorldMatrix(true, false)
+      this.crown.matrixWorld.decompose(crown.position, crown.quaternion, crown.scale)
+      crown.position.sub(origin)
+      piece.add(crown)
+    }
+    if (part === 'arm') { // remember where the weapon sat, so it can ride on the loose arm
+      this.weapon.updateWorldMatrix(true, false)
+      this.weapon.matrixWorld.decompose(this.armGrip.position, this.armGrip.quaternion, this.armGrip.scale)
+      this.armGrip.position.sub(origin)
+    }
+    this.loose[part] = piece
+    return piece
+  }
+
+  setCut(part: Part, gone: boolean) {
+    if (!!this.gone[part] === gone) return
+    this.gone[part] = gone
+    this.bone(CUT_AT[part])!.scale.setScalar(gone ? 0.001 : 1)
+    if (part !== 'arm') return
+    const w = this.weapon, piece = this.loose.arm
+    const to = gone && piece ? { parent: piece as THREE.Object3D, ...this.armGrip } : this.weaponHome
+    to.parent.add(w)
+    w.position.copy(to.position); w.quaternion.copy(to.quaternion); w.scale.copy(to.scale)
+  }
+
   dispose() { this.mixer.stopAllAction() }
 }
