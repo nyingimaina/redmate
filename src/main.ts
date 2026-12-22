@@ -8,7 +8,8 @@ import type { Color, MoveMsg, PlyEvent, Transport } from './core/types'
 import { AITransport } from './transport/ai'
 import { humanPace } from './transport/pace'
 import { createWorkerEngine } from './transport/workerEngine'
-import { WebSocketTransport } from './transport/websocket'
+import { PeerSession, type Deal } from './transport/peer'
+import { closeLobby, openLobby } from './ui/lobby'
 import { Sfx } from './audio/engine'
 import { moodOf } from './audio/mood'
 import { Music } from './audio/music'
@@ -132,9 +133,6 @@ async function useRenderer(kind: RendererKind) {
   currentRenderer = kind
 }
 
-const wsUrl = () =>
-  new URLSearchParams(location.search).get('ws') ?? `ws://${location.hostname || 'localhost'}:8787`
-
 const net = (text: string, bad = false) => {
   $('net').textContent = text
   $('net').classList.toggle('bad', bad)
@@ -142,12 +140,38 @@ const net = (text: string, bad = false) => {
 
 let game: Game | undefined
 let mine: Color = 'w' // the side this device plays (not used in hot-seat)
+let session: PeerSession | undefined // the line to another device, while there is one
+
+/** One tap from here to a game: find an opponent, then the inviter deals. */
+function connectDevice() {
+  openLobby((link, host) => {
+    session?.close()
+    session = new PeerSession(link, host)
+    session.onGame = (deal, transport) => {
+      $<HTMLSelectElement>('mode').value = 'peer'
+      void newGame({ deal, transport })
+    }
+    session.onLost = () => {
+      session = undefined
+      net('The other device disconnected', true)
+    }
+    net('Connected')
+    session.deal($<HTMLSelectElement>('clock').value)
+  })
+}
 let starting = 0
 
 // Dev-only handles for tests/debugging in the browser console.
 if (import.meta.env.DEV) Object.defineProperty(window, '__bc', { get: () => ({ presenter, game, music, sfx }) })
 
-async function newGame() {
+async function newGame(peer?: { deal: Deal; transport: Transport }) {
+  // With another device, a new game is a rematch that the inviter deals.
+  if (!peer && $<HTMLSelectElement>('mode').value === 'peer') {
+    if (!session) return connectDevice()
+    if (session.host) session.deal($<HTMLSelectElement>('clock').value)
+    else net('Ask your friend to press New game for a rematch', true)
+    return
+  }
   const ticket = ++starting
   game?.stop()
   presenter?.skip()
@@ -175,32 +199,14 @@ async function newGame() {
   let tc = $<HTMLSelectElement>('clock').value
   let clock: ChessClock | undefined
 
-  if (mode === 'online') {
-    let room = $<HTMLInputElement>('room').value.trim().toLowerCase()
-    if (!room) {
-      room = Math.random().toString(36).slice(2, 6)
-      $<HTMLInputElement>('room').value = room
-    }
-    if (!/^[a-z0-9-]{1,32}$/.test(room)) return net('Room: letters, digits, dashes', true)
-    net('Connecting...')
-    try {
-      const j = await WebSocketTransport.connect(wsUrl(), room, undefined, tc)
-      if (ticket !== starting) return j.transport.close()
-      const t = j.transport
-      t.onState = (s) => s !== 'open' && net(s === 'reconnecting' ? 'Reconnecting...' : s === 'connecting' ? 'Connecting...' : '', s === 'reconnecting')
-      const me = j.color === 'w' ? 'White' : 'Black'
-      t.onOpponent = (c) => net(`Room ${room} · you: ${me} · ${c ? 'opponent here' : 'waiting for opponent'}`, !c)
-      t.onError = (r) => net(r, true)
-      net(`Room ${room} · you: ${me}`)
-      transport = t
-      seed = j.seed
-      tc = j.tc // the room's control, whatever our own setting says
-      history = j.history
-      orientation = j.color
-      seats = { w: j.color === 'w' ? 'local' : 'remote', b: j.color === 'b' ? 'local' : 'remote' }
-    } catch (e) {
-      return net(`Online failed: ${(e as Error).message} (is the relay running at ${wsUrl()}?)`, true)
-    }
+  if (peer) {
+    const { deal } = peer
+    transport = peer.transport
+    seed = deal.seed
+    tc = deal.tc // the inviter's control, whatever our own setting says
+    orientation = deal.color
+    seats = { w: deal.color === 'w' ? 'local' : 'remote', b: deal.color === 'b' ? 'local' : 'remote' }
+    net(`You are ${deal.color === 'w' ? 'White' : 'Black'}`)
   } else if (mode !== 'hot') {
     const human: Color = mode === 'ai-b' ? 'b' : 'w'
     seats = { w: human === 'w' ? 'local' : 'remote', b: human === 'b' ? 'local' : 'remote' }
@@ -211,18 +217,19 @@ async function newGame() {
   view.setOrientation(orientation)
   mine = orientation
   const names: Record<Color, string> = mode === 'hot' ? { w: 'White', b: 'Black' }
-    : mode === 'online' ? (orientation === 'w' ? { w: 'You', b: 'Opponent' } : { w: 'Opponent', b: 'You' })
+    : mode === 'peer' ? (orientation === 'w' ? { w: 'You', b: 'Friend' } : { w: 'Friend', b: 'You' })
     : orientation === 'w' ? { w: 'You', b: `AI · ${['Easy', 'Normal', 'Hard'][depth - 1] ?? 'Normal'}` } : { w: `AI · ${['Easy', 'Normal', 'Hard'][depth - 1] ?? 'Normal'}`, b: 'You' }
   strips.reset(orientation, names)
   music.start() // fresh, quiet, undecided opening; it builds with the game
   const control = parseControl(tc)
   if (control) clock = new ChessClock(control)
-  game = new Game({ seats, presenter: view, transport, seed, history, clock, remoteClock: mode === 'online' })
+  game = new Game({ seats, presenter: view, transport, seed, history, clock, peer: !!peer })
   for (const ev of game.log) if (ev.kind === 'ply') { addMove(ev.san, !!ev.captured); strips.ply(ev) }
   void game.run().catch((e) => console.error(e))
 }
 
-$('new').addEventListener('click', newGame)
+$('new').addEventListener('click', () => void newGame())
+$('friend').addEventListener('click', connectDevice)
 
 for (const c of CONTROLS) $<HTMLSelectElement>('clock').add(new Option(c.label, c.id))
 $<HTMLSelectElement>('clock').value = localStorage.getItem('bc:clock') ?? ''
@@ -279,7 +286,11 @@ $<HTMLInputElement>('haptics').addEventListener('change', (e) => {
 })
 $('cinepreview').addEventListener('click', () => void playScene('preview').catch((e) => console.error(e)))
 $<HTMLSelectElement>('mode').addEventListener('change', (e) => {
-  $('roomlbl').hidden = (e.target as HTMLSelectElement).value !== 'online'
+  if ((e.target as HTMLSelectElement).value === 'peer') return connectDevice()
+  closeLobby()
+  session?.close()
+  session = undefined
+  void newGame()
 })
 $<HTMLSelectElement>('gore').addEventListener('change', (e) => {
   if (presenter) presenter.gore = (e.target as HTMLSelectElement).value as GoreLevel

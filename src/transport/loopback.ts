@@ -3,8 +3,8 @@ import { MoveQueue } from './queue'
 
 /**
  * In-memory stand-in for a network. Two ends of one pipe, so two Game instances can play
- * each other exactly as they would over a WebSocket. Replace with a WebSocket Transport
- * (send = JSON over the socket, nextMove = queue fed by onmessage) for real online play.
+ * each other exactly as two devices would. For real play see peer.ts
+ *
  */
 class End implements Transport {
   inbox = new MoveQueue<MoveMsg>()

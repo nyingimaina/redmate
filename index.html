@@ -12,6 +12,7 @@
     <div id="bar">
       <h1 id="title">%GAME_NAME%</h1>
       <button id="new" title="Start a new game">New game</button>
+      <button id="friend" aria-label="Play a friend" title="Play a friend on another device">&#9876;</button>
       <button id="resign" aria-label="Resign" title="Resign">&#9873;</button>
       <button id="movesbtn" aria-label="Moves" title="Move list" aria-expanded="false">&#9776;</button>
       <button id="gear" aria-label="Settings" title="Settings" aria-expanded="false">&#9881;</button>
@@ -27,14 +28,13 @@
             <option value="ai-w">vs AI (you: White)</option>
             <option value="ai-b">vs AI (you: Black)</option>
             <option value="hot">Hot-seat (2 players)</option>
-            <option value="online">Online (room code)</option>
+            <option value="peer">Another device (direct)</option>
           </select>
         </label>
         <label>AI
           <select id="depth"><option value="1">Easy</option><option value="2" selected>Normal</option><option value="3">Hard (slow)</option></select>
         </label>
         <label title="Time each side gets. Online rooms use the choice of whoever opened them.">Clock <select id="clock"></select></label>
-        <label id="roomlbl" hidden>Room <input id="room" size="8" maxlength="32" placeholder="auto" /></label>
         <span id="net"></span>
       </section>
       <section>

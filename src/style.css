@@ -139,3 +139,14 @@ input#room { background: #231216; color: inherit; border: 1px solid #5a2830; pad
 .bc-strip .clk { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 16px; flex: none; padding: 1px 8px; border-radius: 4px; background: #0c0608; border: 1px solid #3a1a1f; order: 3; margin-left: auto; }
 .bc-strip .lead:not(:empty) ~ .clk { margin-left: 8px; }
 .bc-strip .clk.low { background: #8a0d18; color: #fff; }
+
+.lobby { position: fixed; inset: 0; z-index: 2000; background: rgba(5, 2, 3, .82); display: flex; align-items: center; justify-content: center; padding: 12px; }
+.lobby .box { width: min(420px, 100%); max-height: 100%; overflow: auto; background: #1b0f12; border: 1px solid #5a1a22; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.lobby header { display: flex; justify-content: space-between; align-items: center; font-size: 18px; }
+.lobby h3 { margin: 6px 0; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #c9a9a0; }
+.lobby .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.lobby .row button, .lobby [data-f=ask] button { min-height: 40px; flex: 1; }
+.lobby [data-f=ask] { display: flex; gap: 8px; margin-top: 8px; }
+.lobby .player { display: block; width: 100%; min-height: 44px; margin-bottom: 6px; text-align: left; padding: 0 12px; }
+.lobby textarea { width: 100%; box-sizing: border-box; margin-top: 8px; font: 12px monospace; word-break: break-all; }
+.lobby p { margin: 0; min-height: 1.2em; color: #ffd9a0; }

@@ -54,6 +54,8 @@ export interface LegalMove {
 export interface MoveMsg extends LegalMove {
   /** Chosen by the mover so both clients show the same kill. */
   finisherId?: string
+  /** Timed peer games: what the mover has left on its own clock. */
+  left?: number
 }
 
 /** One event per ply. Presenters turn this into visuals; the core never waits on timers. */
@@ -103,11 +105,10 @@ export interface Transport {
   /** Resolves with the next move from the remote side (queued if it arrived early). */
   nextMove(): Promise<MoveMsg>
   close(): void
-  /** Optional (online): tell the other side we give up, and hear when a side does. */
+  /** Optional (another device): tell them we give up or ran out of time, and hear when they do. */
   resign?(): void
   onResign?: (side: Color) => void
-  /** Online timed games: the relay keeps the official time and calls the flag. */
-  onClock?: (state: { w: number; b: number; running: Color | null }) => void
+  flag?(): void
   onFlag?: (side: Color) => void
 }
 

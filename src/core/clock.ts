@@ -57,11 +57,9 @@ export class ChessClock {
     return { w: this.remaining('w'), b: this.remaining('b'), running: this.side }
   }
 
-  /** Adopt another clock's figures (the online relay is the official timekeeper). */
-  sync(s: ClockState) {
-    this.left = { w: s.w, b: s.b }
-    this.side = s.running
-    this.since = this.now()
+  /** Adopt the figure the other device reports for its own side. */
+  set(c: Color, ms: number) {
+    this.left[c] = ms
   }
 }
 

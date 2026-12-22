@@ -23,8 +23,8 @@ export interface GameOptions {
   history?: MoveMsg[]
   /** Timed game. Runs only while a move is awaited (never during animations), from Black's first turn on. */
   clock?: ChessClock
-  /** True when the other end of the transport keeps time (online): then we never call a flag ourselves. */
-  remoteClock?: boolean
+  /** The remote seat is another device: it keeps its own clock and calls its own flag. */
+  peer?: boolean
   /** Defaults to generateRoster(seed): every client derives the same characters from the seed. */
   roster?: Roster
 }
@@ -75,7 +75,6 @@ export class Game {
     if (remote.length && !opts.transport) throw new Error('remote seat needs a transport')
     if (opts.transport) {
       opts.transport.onResign = (side) => this.concede(side)
-      opts.transport.onClock = (state) => opts.clock?.sync(state)
       opts.transport.onFlag = (side) => this.flag(side)
     }
     opts.transport?.start(this.chess.fen(), remote)
@@ -103,17 +102,17 @@ export class Game {
   }
 
   private startClock(turn: Color) {
-    const { clock, remoteClock } = this.opts
+    const { clock, peer, seats, transport } = this.opts
     if (!clock || this.chess.history().length === 0) return // White's first move is free
-    if (remoteClock) return
     clock.start(turn)
-    this.flagTimer = setTimeout(() => this.flag(turn), clock.remaining(turn))
+    if (peer && seats[turn] === 'remote') return // theirs to call
+    this.flagTimer = setTimeout(() => { if (peer) transport?.flag?.(); this.flag(turn) }, clock.remaining(turn))
   }
 
   private stopClock(turn: Color, moved: boolean) {
-    const { clock, remoteClock } = this.opts
+    const { clock } = this.opts
     clearTimeout(this.flagTimer)
-    if (!clock || remoteClock) return
+    if (!clock) return
     if (moved && this.chess.history().length > 0) clock.moved(turn)
     else clock.stop()
   }
@@ -163,6 +162,7 @@ export class Game {
         if (!theirs) { this.stopClock(turn, false); continue }
         this.stopClock(turn, true)
         msg = theirs
+        if (this.opts.peer && msg.left !== undefined) this.opts.clock?.set(turn, msg.left)
       }
 
       const ev = this.apply(msg)
@@ -172,7 +172,7 @@ export class Game {
         continue // ignore it and wait for a legal one
       }
       // Send BEFORE awaiting the animation so the opponent/engine can think meanwhile.
-      if (local) transport?.send(msg, this.chess.fen())
+      if (local) transport?.send(this.opts.clock ? { ...msg, left: this.opts.clock.remaining(turn) } : msg, this.chess.fen())
       last = ev
       await this.emit(ev)
     }
