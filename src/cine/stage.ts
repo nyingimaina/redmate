@@ -7,7 +7,7 @@ import { bodyFall, clang, impactSound, swoosh } from '../audio/impacts'
 import { buzz, type Buzz } from '../ui/haptics'
 import type { Appearance } from '../rig/types'
 import type { Color } from '../core/types'
-import { actorsAt, buildDuel, cameraAt, FREEZE_MS, lerp, other, ramp, realAt, sign, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
+import { actorsAt, buildDuel, cameraAt, FREEZE_MS, healthAt, lerp, other, ramp, realAt, sign, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
 import { BlockPerformer, disposeFighterMaterials } from './fighter'
 import { Human, loadHumans } from './human'
 import type { Part, Performer } from './performer'
@@ -385,6 +385,7 @@ export class CineScene {
     const pull = Math.max(1, Math.pow(1.35 / aspect, 0.75)) // portrait phones: step back so both fit
     const look = new THREE.Vector3(...shot.look)
     this.camera.position.set(...shot.pos).sub(look).multiplyScalar(pull).add(look)
+    this.camera.position.y = Math.max(0.35, this.camera.position.y) // stepping back from a low angle must not go under the floor
     const since = world - this.duel.killAt
     if (since >= 0 && since < 260 && !shot.frozen) this.camera.position.y += Math.sin(since * 0.11) * 0.07 * (1 - since / 260) // shake
     this.camera.lookAt(look)
@@ -454,10 +455,18 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, ready?
   root.appendChild(renderer.domElement)
   el('div', 'cine-vignette', root)
   const flash = el('div', 'cine-flash', root)
-  const tags = el('div', 'cine-tags', root)
-  for (const c of SIDES) el('span', c === 'w' ? 'white' : 'black', tags, `${c === 'w' ? 'White' : 'Black'} · ${spec.names[c]}`)
+  const hud = el('div', 'cine-hud', root)
+  const bars = {} as Record<Color, HTMLElement>
+  for (const c of SIDES) {
+    const side = el('div', `cine-bar ${c === 'w' ? 'white' : 'black'}`, hud)
+    el('b', '', side, c === 'w' ? 'White' : 'Black')
+    bars[c] = el('div', 'cine-life', side)
+    el('u', '', bars[c]); el('s', '', bars[c]) // the pale trail behind, then what is left
+  }
+  const shout = el('div', 'cine-shout', root)
   const card = el('div', 'cine-card', root)
-  el('b', '', card, spec.title); el('i', '', card, spec.line)
+  const winner = spec.winner === 'w' ? 'White' : 'Black'
+  el('b', '', card, spec.mode === 'draw' ? spec.title : `${winner} wins`); el('i', '', card, spec.mode === 'draw' ? spec.line : `${spec.title} · ${spec.line}`)
   const stat = el('div', 'cine-stats', root)
   const actions = el('div', 'cine-actions', root)
   const again = el('button', '', actions, 'Watch again')
@@ -502,7 +511,15 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, ready?
     const sinceKill = t - killAt
     flash.style.opacity = String(spec.mode !== 'draw' && sinceKill >= 0 && sinceKill < 170 ? 0.75 * (1 - sinceKill / 170) : 0)
     root.classList.toggle('frozen', f.frozen)
-    tags.classList.toggle('on', f.world < shot.duel.intro + 600)
+    const d = shot.duel
+    for (const c of SIDES) {
+      const left = healthAt(d, c, f.world)
+      bars[c].style.setProperty('--left', `${Math.round(left * 100)}%`)
+      bars[c].classList.toggle('low', left < 0.25)
+    }
+    const word = f.world > d.intro - 600 && f.world < d.intro + 500 ? 'Fight!' : spec.mode !== 'draw' && f.world > d.finishAt && f.world < d.killAt - 350 ? 'Finish the king!' : ''
+    if (word && shout.textContent !== word) shout.textContent = word
+    shout.classList.toggle('on', !!word)
     card.classList.toggle('on', f.title)
   }
   const loop = (now: number) => {

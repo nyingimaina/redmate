@@ -60,6 +60,8 @@ export interface Duel {
   worldEnd: number
   duration: number
   cues: Cue[]
+  /** Health bars: what each king has left from each moment of scene time on. */
+  health: Record<Color, { world: number; left: number }[]>
 }
 
 export const other = (c: Color): Color => (c === 'w' ? 'b' : 'w')
@@ -69,10 +71,12 @@ export const lerp = (a: number, b: number, u: number) => a + (b - a) * u
 export const smooth = (u: number) => u * u * (3 - 2 * u)
 export const ramp = (t: number, a: number, b: number) => clamp01((t - a) / (b - a))
 
-const INTRO = 2400, BREAK = 1700, FINISH = 3800, OUTRO = 1700
+const INTRO = 1400, BREAK = 1700, FINISH = 3800, OUTRO = 1200
 const CONTACT = 850 // within an exchange
 const KILL = 1400 // within the finisher
-export const FREEZE_MS = 1700
+export const FREEZE_MS = 1000
+/** Real time the trading of blows takes, however many scene seconds it holds: a full duel runs about 15 s. */
+const FIGHT_REAL = 7300
 const LENGTH: Record<ExchangeKind, number> = { clash: 1500, hit: 1600, dodge: 1500, counter: 2100, lock: 2100, shove: 1500 }
 const STRIKES: Strike[] = ['slashA', 'slashB', 'slashC', 'heavy']
 const ARENA = 1.4
@@ -97,7 +101,7 @@ function choose(plan: DuelPlan, rnd: () => number): { kind: ExchangeKind; by: Co
   // A runaway game gives a one-sided duel; a close one trades evenly.
   const share = plan.mode === 'draw' ? 0.5 : 0.5 + 0.4 * clamp01(plan.dominance)
   const side = () => (rnd() < share ? winner : loser)
-  const count = 4 + Math.floor(rnd() * 3)
+  const count = 6
   const list: { kind: ExchangeKind; by: Color }[] = [{ kind: 'clash', by: side() }]
   const bag: ExchangeKind[] = ['clash', 'hit', 'dodge', 'counter', 'lock', 'shove']
   while (list.length < count) {
@@ -127,7 +131,7 @@ export function buildDuel(plan: DuelPlan): Duel {
   const finishAt = breakAt + BREAK
   const killAt = finishAt + KILL
   const worldEnd = plan.mode === 'draw' ? finishAt + 1200 : finishAt + FINISH + OUTRO
-  const duel: Duel = { plan, exchanges, intro: INTRO, breakAt, finishAt, killAt, worldEnd, duration: 0, cues: [] }
+  const duel: Duel = { plan, exchanges, intro: INTRO, breakAt, finishAt, killAt, worldEnd, duration: 0, cues: [], health: { w: [], b: [] } }
   duel.duration = realAt(duel, worldEnd)
 
   const cue = (world: number, kind: CueKind, by?: Color, on?: Color) => duel.cues.push({ world, t: realAt(duel, world), kind, by, on })
@@ -160,13 +164,40 @@ export function buildDuel(plan: DuelPlan): Duel {
     cue(finishAt + FINISH, 'victory')
   }
   duel.cues.sort((a, b) => a.t - b.t)
+  duel.health = healthOf(duel)
   return duel
 }
 
+/** Every blow takes a bite. The sizes are scaled so the fight ends where the story needs it to. */
+function healthOf(d: Duel): Duel['health'] {
+  const { plan } = d
+  const out: Duel['health'] = { w: [], b: [] }
+  for (const c of ['w', 'b'] as const) {
+    const wins = plan.mode !== 'draw' && c === plan.winner
+    // What is left when the blows stop (the loser's last sliver goes with the finisher).
+    const end = plan.mode === 'execution' ? 1 : plan.mode === 'draw' ? 0.2 : wins ? 0.3 + 0.4 * clamp01(plan.dominance) : 0.14
+    const blows = d.cues.filter((q) => q.on === c && q.world < d.finishAt && (q.kind === 'hit' || q.kind === 'thud' || q.kind === 'clang'))
+      .sort((a, b) => a.world - b.world).map((q) => ({ world: q.world, size: q.kind === 'hit' ? 1 : q.kind === 'thud' ? 0.6 : 0.2 }))
+    if (!blows.length && end < 1) blows.push({ world: d.breakAt, size: 1 })
+    const total = blows.reduce((n, b) => n + b.size, 0)
+    let left = 1
+    for (const b of blows) out[c].push({ world: b.world, left: (left -= ((1 - end) * b.size) / total) })
+    if (plan.mode !== 'draw' && !wins) {
+      if (plan.finisher === 'disarm') out[c].push({ world: d.finishAt + 650, left: left / 2 })
+      out[c].push({ world: d.killAt, left: 0 })
+    }
+  }
+  return out
+}
+
+export const healthAt = (d: Duel, c: Color, w: number) => d.health[c].reduce((left, h) => (h.world <= w ? h.left : left), 1)
+
 /** [scene-time length, playback rate]; a rate of 0 is the freeze, whose first figure is real time. */
-function segments(d: Pick<Duel, 'plan' | 'finishAt' | 'killAt' | 'worldEnd'>): [number, number][] {
-  if (d.plan.mode === 'draw') return [[d.worldEnd, 1]]
-  return [[d.finishAt, 1], [KILL - 350, 0.55], [350, 1.3], [FREEZE_MS, 0], [500, 1], [d.worldEnd - d.killAt - 500, 0.7]]
+function segments(d: Pick<Duel, 'plan' | 'exchanges' | 'intro' | 'finishAt' | 'killAt' | 'worldEnd'>): [number, number][] {
+  const fight = d.exchanges.length ? (d.finishAt - d.intro) / FIGHT_REAL : 1.2
+  const open: [number, number][] = [[d.intro, 1.2], [d.finishAt - d.intro, fight]]
+  if (d.plan.mode === 'draw') return [...open, [d.worldEnd - d.finishAt, 0.8]]
+  return [...open, [KILL - 350, 1.2], [350, 1.6], [FREEZE_MS, 0], [500, 1], [d.worldEnd - d.killAt - 500, 0.8]]
 }
 
 export function worldAt(d: Duel, t: number) {
@@ -205,7 +236,7 @@ export function actorsAt(d: Duel, w: number): Record<Color, Actor> {
   const out = {} as Record<Color, Actor>
   if (w < d.intro) {
     const u = smooth(ramp(w, 0, d.intro - 500))
-    for (const c of ['w', 'b'] as const) out[c] = actor(sign(c) * lerp(3.1, NEUTRAL, u), u < 1 ? { act: 'walk', p: w / 1000 + (c === 'b' ? 0.5 : 0), mix: 1 } : guard(w, c === 'b' ? 600 : 0))
+    for (const c of ['w', 'b'] as const) out[c] = actor(sign(c) * lerp(2.2, NEUTRAL, u), u < 1 ? { act: 'walk', p: w / 1000 + (c === 'b' ? 0.5 : 0), mix: 1 } : guard(w, c === 'b' ? 600 : 0))
     return out
   }
   const e = d.exchanges.find((x) => w >= x.from && w < x.from + x.length)

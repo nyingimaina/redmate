@@ -52,7 +52,7 @@ export function specForGame(log: readonly GameEvent[], roster: Roster, o: Opts):
   const picked = nextFinisher()
   const finisher = mode === 'execution' && picked !== 'behead' && picked !== 'execute' ? 'execute' : picked
   const how = reason === 'resignation' ? `${names(other(winner))} yields` : reason === 'time' ? `${names(other(winner))} runs out of time` : 'Checkmate'
-  return spec(roster, o, winner, mode, finisher, dominance(Object.values(boardAfter), winner), FINISHERS.find((f) => f.id === finisher)!.title, `${how} · ${colour(winner)} wins`)
+  return spec(roster, o, winner, mode, finisher, dominance(Object.values(boardAfter), winner), FINISHERS.find((f) => f.id === finisher)!.title, how)
 }
 
 let previews = 0
@@ -61,5 +61,5 @@ export function specForPreview(roster: Roster, o: Opts): CineSpec {
   const n = previews++
   const winner: Color = n % 2 ? 'b' : 'w'
   const f = FINISHERS[n % FINISHERS.length]!
-  return spec(roster, o, winner, 'duel', f.id, Math.random(), f.title, `${colour(winner)} wins`)
+  return spec(roster, o, winner, 'duel', f.id, Math.random(), f.title, 'Preview')
 }
