@@ -10,15 +10,23 @@
   <!-- Staging area: these nodes are moved into the zest layout by src/ui/shell.tsx. -->
   <div id="stage" hidden>
     <div id="bar">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><path d="M14.7 5h2.6v2.6H20v2.6h-2.7v2.3c3.6-1.6 8 .5 8 4.6 0 2.3-1.6 4.1-3.300 5.6l.9 2.8H9.1l.9-2.8c-1.7-1.5-3.3-3.3-3.3-5.6 0-4.1 4.4-6.200 8-4.600v-2.300H12V7.600h2.700zM9 27h14v2H9z"/></svg>
       <h1 id="title">%GAME_NAME%</h1>
-      <button id="new" title="Start a new game">New game</button>
-      <button id="friend" aria-label="Play a friend" title="Play a friend on another device">&#9876;</button>
-      <button id="resign" aria-label="Resign" title="Resign">&#9873;</button>
-      <button id="movesbtn" aria-label="Moves" title="Move list" aria-expanded="false">&#9776;</button>
-      <button id="gear" aria-label="Settings" title="Settings" aria-expanded="false">&#9881;</button>
     </div>
+    <nav id="dock" aria-label="Game actions">
+      <button id="new" type="button" title="Start a new game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New</span></button>
+      <button id="friend" type="button" title="Play a friend on another device"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.200"/><path d="M3 19c0-3.300 2.700-5.500 6-5.500s6 2.200 6 5.500"/><path d="M16 5.500a3 3 0 010 5.600M17.500 13.800c2.100.700 3.500 2.500 3.500 5.200"/></svg><span>Friend</span></button>
+      <button id="resign" type="button" title="Resign"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21V4M6 5h11l-2.500 4L17 13H6"/></svg><span>Resign</span></button>
+      <button id="movesbtn" type="button" title="Move list" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Moves</span></button>
+      <button id="gear" type="button" title="Settings" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.200"/><circle cx="9" cy="17" r="2.200"/></svg><span>Settings</span></button>
+    </nav>
     <div id="strip-top"></div>
-    <div id="game"></div>
+    <div id="boardbox">
+      <div id="game"></div>
+      <button id="prev" type="button" class="step" aria-label="Previous move" title="Previous move" disabled>&#8249;</button>
+      <button id="live" type="button" class="step" hidden></button>
+      <button id="next" type="button" class="step" aria-label="Next move" title="Next move" disabled>&#8250;</button>
+    </div>
     <div id="strip-bot"></div>
     <div id="settings" class="controls">
       <section>

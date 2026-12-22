@@ -26,9 +26,9 @@ function Host({ node, className }: { node: HTMLElement; className?: string }) {
 
 type Which = 'settings' | 'moves'
 
-interface Nodes { bar: HTMLElement; top: HTMLElement; game: HTMLElement; bottom: HTMLElement; settings: HTMLElement; moves: HTMLElement }
+interface Nodes { dock: HTMLElement; bar: HTMLElement; top: HTMLElement; game: HTMLElement; bottom: HTMLElement; settings: HTMLElement; moves: HTMLElement }
 
-function Shell({ bar, top, game, bottom, settings, moves }: Nodes) {
+function Shell({ dock, bar, top, game, bottom, settings, moves }: Nodes) {
   // One pane, two faces: opening the other button swaps the content, the same button closes it.
   const [which, setWhich] = useState<Which | null>(null)
   const [last, setLast] = useState<Which>('settings')
@@ -89,7 +89,8 @@ function Shell({ bar, top, game, bottom, settings, moves }: Nodes) {
           createElement('div', { className: 'bc-play' },
             createElement(Host, { node: top, className: 'bcl-top' }),
             createElement(Host, { node: game, className: 'bcl-board' }),
-            createElement(Host, { node: bottom, className: 'bcl-bot' })))),
+            createElement(Host, { node: bottom, className: 'bcl-bot' }))),
+        createElement(Host, { node: dock, className: 'bc-dockbox' })),
     ),
   )
 }
@@ -97,5 +98,5 @@ function Shell({ bar, top, game, bottom, settings, moves }: Nodes) {
 export function mountShell() {
   const g = (id: string) => document.getElementById(id) as HTMLElement
   const root = createRoot(g('app'))
-  flushSync(() => root.render(createElement(Shell, { bar: g('bar'), game: g('game'), settings: g('settings'), moves: g('movelist'), top: g('strip-top'), bottom: g('strip-bot') })))
+  flushSync(() => root.render(createElement(Shell, { dock: g('dock'), bar: g('bar'), game: g('boardbox'), settings: g('settings'), moves: g('movelist'), top: g('strip-top'), bottom: g('strip-bot') })))
 }

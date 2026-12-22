@@ -6,7 +6,7 @@ import { describeFinisher } from '../core/finishers'
 import type {
   BoardState, Color, GameEvent, LegalMove, PieceRef, PieceType, PlyEvent, Roster, Square,
 } from '../core/types'
-import type { GoreLevel, StyledPresenter, WeaponPack } from './types'
+import type { GoreLevel, Past, StyledPresenter, WeaponPack } from './types'
 import { captureCues, CRACK, CueRunner, moveCues, planCapture, planFinale, shards } from './choreo'
 import { appearanceOf } from '../rig/appearance'
 import { attackClip, deathClip, REACTION_CLIPS } from '../rig/clips'
@@ -139,6 +139,8 @@ export class PixiPresenter implements StyledPresenter {
   private pieces = new Map<Square, PieceView>()
   private marks: { from?: Square; to?: Square; check?: Square } = {}
   private asking = false
+  private past?: Past // an earlier position is on show
+  private tapped?: Square // a tap made to hurry an animation along: it selects once it is our turn
   private pick?: { legal: LegalMove[]; resolve: (m: LegalMove) => void; selected?: Square }
 
   private tws: Tw[] = []
@@ -218,6 +220,8 @@ export class PixiPresenter implements StyledPresenter {
   setRoster(roster: Roster) {
     this.roster = roster
     this.fallenSq = undefined // a new game starts upright and quiet
+    this.marks = {} // and on a clean board
+    this.past = this.tapped = undefined
     this.finale = undefined
   }
 
@@ -269,8 +273,22 @@ export class PixiPresenter implements StyledPresenter {
     }
   }
 
+  review(past?: Past) {
+    this.past = past
+    if (this.pick) this.pick.selected = undefined
+    this.decalLayer.visible = !past
+    this.render()
+  }
+
   setPosition(board: BoardState) {
     this.last = board
+    this.past = undefined
+    this.decalLayer.visible = true
+    this.render()
+  }
+
+  private render() {
+    const board = this.past?.board ?? this.last
     for (const c of this.piecesLayer.removeChildren()) c.destroy({ children: true })
     this.pieces.clear()
     for (const [sq, p] of Object.entries(board)) {
@@ -284,7 +302,7 @@ export class PixiPresenter implements StyledPresenter {
 
   /** Leave the checkmated king lying on its square. */
   private applyFallen() {
-    const v = this.fallenSq ? this.pieces.get(this.fallenSq) : undefined
+    const v = this.fallenSq && !this.past ? this.pieces.get(this.fallenSq) : undefined
     if (!v) return
     v.busy = true
     v.rotation = 1.45
@@ -336,9 +354,10 @@ export class PixiPresenter implements StyledPresenter {
       const { col, row } = this.cell(sq)
       g.rect(col * S, row * S, S, S).fill({ color, alpha })
     }
-    tint(this.marks.from, 0xffc800, 0.28)
-    tint(this.marks.to, 0xffc800, 0.28)
-    tint(this.marks.check, 0xdc0014, 0.55)
+    const marks: { from?: Square; to?: Square; check?: Square } = this.past ?? this.marks
+    tint(marks.from, 0xffc800, 0.28)
+    tint(marks.to, 0xffc800, 0.28)
+    tint(marks.check, 0xdc0014, 0.55)
     const sel = this.pick?.selected
     if (sel) {
       tint(sel, 0x3cb4ff, 0.42)
@@ -360,7 +379,8 @@ export class PixiPresenter implements StyledPresenter {
   // ================= input =================
   pickMove(legal: LegalMove[], _turn: Color, _fen: string): Promise<LegalMove> {
     return new Promise((resolve) => {
-      this.pick = { legal, resolve }
+      this.pick = { legal, resolve, selected: legal.find((m) => m.from === this.tapped)?.from }
+      this.tapped = undefined
       this.paintMarks()
     })
   }
@@ -370,10 +390,10 @@ export class PixiPresenter implements StyledPresenter {
   }
 
   private onTap(p: { x: number; y: number }) {
-    if (this.playing) return this.skip()
     const sq = this.squareAt(p)
+    if (this.playing) { this.tapped = sq; return this.skip() }
     const pk = this.pick
-    if (!sq || !pk) return
+    if (!sq || !pk || this.past) return
     const movable = new Set(pk.legal.map((m) => m.from))
     if (pk.selected) {
       const options = pk.legal.filter((m) => m.from === pk.selected && m.to === sq)
@@ -439,8 +459,8 @@ export class PixiPresenter implements StyledPresenter {
   /** Per-frame life: idle breathing, or the end-of-game cheer / mourn loop for the survivors. */
   private animatePieces() {
     for (const [sq, v] of this.pieces) {
-      if (sq === this.fallenSq) continue
-      const role = this.finale?.role.get(sq)
+      if (sq === this.fallenSq && !this.past) continue
+      const role = this.past ? undefined : this.finale?.role.get(sq)
       if (!role) { if (v.actor && !v.busy) v.actor.idle(this.clock); continue }
       const since = this.clock - this.finale!.start
       const w = Math.min(1, since / 500) // ease in from whatever pose they were in
@@ -496,6 +516,7 @@ export class PixiPresenter implements StyledPresenter {
       void this.banner(fp.title, fp.line, this.gore, W / 2 - 60)
       return
     }
+    this.tapped = undefined
     this.onPly?.(ev)
     const still = this.alwaysSkip || document.hidden // nobody is watching: don't stall the game
     this.playing = !still

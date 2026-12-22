@@ -17,7 +17,7 @@ export class Strips {
   constructor(private top: HTMLElement, private bottom: HTMLElement) {
     for (const el of [top, bottom]) {
       el.classList.add('bc-strip')
-      el.innerHTML = '<span class="sw"></span><span class="nm"></span><span class="turn" title="To move"></span><span class="caps"></span><span class="lead"></span><span class="clk" hidden></span>'
+      el.innerHTML = '<span class="sw" aria-hidden="true">\u265a\uFE0E</span><span class="who"><span class="nm"></span><span class="sub"><span class="caps"></span><span class="lead"></span></span></span><span class="clk" hidden></span>'
     }
   }
 
@@ -69,7 +69,7 @@ export class Strips {
     el.classList.toggle('turn-on', this.turn === c)
     el.classList.toggle('winner', this.winner === c)
     el.querySelector('.sw')!.className = `sw ${c === 'w' ? 'white' : 'black'}`
-    el.querySelector('.nm')!.textContent = this.names[c] + (this.winner === c ? ' · wins' : this.winner === 'draw' ? ' · draw' : '')
+    el.querySelector('.nm')!.textContent = this.names[c] + (this.winner === c ? ' · wins' : this.winner === 'draw' ? ' · draw' : this.turn === c ? ' · to move' : '')
     // Pieces this side has taken: the other colour's losses, shown in the other colour.
     const caps = el.querySelector('.caps')!
     caps.replaceChildren(...(m?.lost[other] ?? []).map(t => {

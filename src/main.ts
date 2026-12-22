@@ -113,6 +113,39 @@ const addMove = (san: string, captured: boolean) => {
   li.scrollIntoView({ block: 'nearest' })
 }
 
+// ---- stepping back through the game. The game itself carries on; only the board shows the past. ----
+let at: number | undefined // plies shown, while looking back
+const pliesOf = () => (game?.log.filter((e) => e.kind === 'ply') ?? []) as PlyEvent[]
+function stepButtons() {
+  const total = pliesOf().length
+  $<HTMLButtonElement>('prev').disabled = !total || at === 0
+  $<HTMLButtonElement>('next').disabled = at === undefined
+  $('live').hidden = at === undefined
+  $('live').textContent = at === undefined ? '' : `${at ? `Move ${at} of ${total}` : 'Start'} \u00b7 back to now`
+}
+async function look(to: number | undefined) {
+  const playing = game
+  if (!playing || !presenter) return
+  presenter.skip() // an animation in flight ends first, so it cannot paint over the past
+  await new Promise((r) => setTimeout(r, 0))
+  if (game !== playing) return
+  const plies = pliesOf()
+  at = to === undefined || to >= plies.length ? undefined : Math.max(0, to)
+  if (at === undefined) presenter.review()
+  else {
+    const ev = at ? plies[at - 1] : undefined
+    presenter.review({ board: ev?.boardAfter ?? boardOf(new Chess(), new Map(Object.entries(playing.roster.bySquare))), from: ev?.from, to: ev?.to })
+  }
+  stepButtons()
+}
+$('prev').addEventListener('click', () => void look((at ?? pliesOf().length) - 1))
+$('next').addEventListener('click', () => { if (at !== undefined) void look(at + 1) })
+$('live').addEventListener('click', () => void look(undefined))
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') $('prev').click()
+  else if (e.key === 'ArrowRight') $('next').click()
+})
+
 // ---- renderer: swappable at runtime. Pixi is lazy-loaded so DOM-only players never download it. ----
 type RendererKind = 'dom' | 'pixi' | 'rig'
 let presenter: StyledPresenter | undefined
@@ -187,12 +220,13 @@ function applySettings(p: StyledPresenter) {
   p.pack = $<HTMLSelectElement>('pack').value as WeaponPack
   p.alwaysSkip = $<HTMLInputElement>('skipall').checked
   p.onPly = (ev) => {
+    if (at !== undefined) { at = undefined; p.review() } // a new move: back to now to watch it
     if ($<HTMLSelectElement>('mode').value !== 'hot' && ev.mover !== mine && !ev.mate) {
       const threat = threatTo(ev.boardAfter, mine)
       if (threat >= 0.2) music.duck(2000) // let the dread be heard
       alerts.call(threat)
     }
-    if (ev.mate) buzz('mate'); addMove(ev.san, !!ev.captured); strips.ply(ev); music.update(moodOf(ev)) // soundtrack follows who is winning + how close the end is
+    if (ev.mate) buzz('mate'); addMove(ev.san, !!ev.captured); strips.ply(ev); stepButtons(); music.update(moodOf(ev)) // soundtrack follows who is winning + how close the end is
   }
   p.onCue = (id) => {
     if (id === 'stop') sfx.stop()
@@ -200,6 +234,8 @@ function applySettings(p: StyledPresenter) {
       // gameover:<result>:<whitePieces>:<blackPieces>
       const [, res, wn, bn] = id.split(':') as [string, 'w' | 'b' | 'draw', string, string]
       const w = Number(wn) || 0, b = Number(bn) || 0
+      at = undefined
+      stepButtons()
       strips.over(res)
       alerts.calm()
       if (against !== undefined) {
@@ -361,6 +397,8 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
   startedAt = performance.now()
   setTimeout(warmCine, 2000)
   for (const ev of game.log) if (ev.kind === 'ply') { addMove(ev.san, !!ev.captured); strips.ply(ev) }
+  at = undefined
+  stepButtons()
   void game.run().catch((e) => console.error(e))
 }
 

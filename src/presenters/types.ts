@@ -1,9 +1,11 @@
 // What every renderer exposes beyond the core Presenter contract, so main.ts can swap them
 // at runtime without knowing which one it holds.
-import type { Color, PlyEvent, Presenter } from '../core/types'
+import type { BoardState, Color, PlyEvent, Presenter, Square } from '../core/types'
 
 export type GoreLevel = 'full' | 'cartoon' | 'off'
 export type WeaponPack = 'real' | 'scifi'
+
+export interface Past { board: BoardState; from?: Square; to?: Square }
 
 export interface StyledPresenter extends Presenter {
   gore: GoreLevel
@@ -16,6 +18,10 @@ export interface StyledPresenter extends Presenter {
   /** Sound/side-effect cues ("atk:slash", "death:scream", "move", "stop"). Presenter-agnostic ids. */
   onCue?: (id: string) => void
   setOrientation(c: Color): void
+  /** Show an earlier position (input off) without touching the live one; no argument goes back to it. */
+  review(past?: Past): void
+  /** Finish any animation now. */
+  skip(): void
   clearDecals(): void
   /** Release listeners and GPU resources; the container is left empty. */
   destroy(): void

@@ -5,7 +5,7 @@ import type {
   BoardState, Color, GameEvent, LegalMove, PieceRef, PieceType, PlyEvent, Presenter, Roster, Square,
 } from '../core/types'
 
-import type { GoreLevel, StyledPresenter, WeaponPack } from './types'
+import type { GoreLevel, Past, StyledPresenter, WeaponPack } from './types'
 import { choosePromotion } from './promotion'
 import { checkOn, type Check } from '../core/check'
 import { captureCues, CRACK, CueRunner, moveCues, planCapture, planFinale, shards } from './choreo'
@@ -90,6 +90,8 @@ export class DomPresenter implements StyledPresenter {
   private running = new Set<Animation>()
 
   private asking = false
+  private past?: Past // an earlier position is on show
+  private tapped?: Square // a tap made to hurry an animation along: it selects once it is our turn
   onCue?: (id: string) => void
   private cues = new CueRunner()
   private fallenSq?: Square
@@ -115,9 +117,14 @@ export class DomPresenter implements StyledPresenter {
     this.buildSquares()
 
     this.wrap.addEventListener('click', (e) => {
-      if (this.playing) return this.skip()
       const t = (e.target as HTMLElement).closest('[data-sq]') as HTMLElement | null
-      if (t) this.onSquare(t.dataset.sq!)
+      if (this.playing) {
+        // Mid-animation the tap lands on whatever is flying about, so go by where it was.
+        const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.classList.contains('bc-sq')) as HTMLElement | undefined
+        this.tapped = under?.dataset.sq
+        return this.skip()
+      }
+      if (t && !this.past) this.onSquare(t.dataset.sq!)
     })
     window.addEventListener('keydown', this.onKey)
   }
@@ -167,6 +174,8 @@ export class DomPresenter implements StyledPresenter {
   setRoster(roster: Roster) {
     this.roster = roster
     this.fallenSq = undefined // a new game starts upright and quiet
+    this.marks = {} // and on a clean board
+    this.past = this.tapped = undefined
     this.roles.clear()
   }
 
@@ -174,17 +183,31 @@ export class DomPresenter implements StyledPresenter {
     this.statusEl.textContent = text
   }
 
+  review(past?: Past) {
+    this.past = past
+    if (this.pick) this.pick.selected = undefined
+    this.wrap.classList.toggle('reviewing', !!past)
+    this.render()
+  }
+
   setPosition(board: BoardState) {
     this.last = board
+    this.past = undefined
+    this.wrap.classList.remove('reviewing')
+    this.render()
+  }
+
+  private render() {
+    const board = this.past?.board ?? this.last
     this.piecesEl.innerHTML = ''
     this.pieces.clear()
     for (const [sq, p] of Object.entries(board)) {
       const el = this.makePiece(p, sq)
       this.piecesEl.appendChild(el)
       this.pieces.set(sq, el)
-      const role = this.roles.get(sq)
+      const role = this.past ? undefined : this.roles.get(sq)
       if (role) { el.classList.add(role === 'win' ? 'bc-cheer' : 'bc-mourn'); el.style.animationDelay = `${((sq.charCodeAt(0) * 7 + sq.charCodeAt(1) * 3) % 10) * 70}ms` }
-      if (sq === this.fallenSq) el.classList.add('bc-fallen')
+      if (sq === this.fallenSq && !this.past) el.classList.add('bc-fallen')
     }
     this.paintMarks()
     if (!this.warmed) {
@@ -233,8 +256,9 @@ export class DomPresenter implements StyledPresenter {
 
   private paintMarks() {
     for (const [sq, el] of this.squares) {
-      el.classList.toggle('last', sq === this.marks.from || sq === this.marks.to)
-      el.classList.toggle('check', sq === this.marks.check)
+      const marks: { from?: Square; to?: Square; check?: Square } = this.past ?? this.marks
+      el.classList.toggle('last', sq === marks.from || sq === marks.to)
+      el.classList.toggle('check', sq === marks.check)
       el.classList.remove('sel', 'target')
     }
     if (this.pick?.selected) {
@@ -248,7 +272,8 @@ export class DomPresenter implements StyledPresenter {
   // ---------------- input ----------------
   pickMove(legal: LegalMove[], _turn: Color, _fen: string): Promise<LegalMove> {
     return new Promise((resolve) => {
-      this.pick = { legal, resolve }
+      this.pick = { legal, resolve, selected: legal.find((m) => m.from === this.tapped)?.from }
+      this.tapped = undefined
       this.paintMarks()
     })
   }
@@ -326,6 +351,7 @@ export class DomPresenter implements StyledPresenter {
       void this.banner(fp.title, fp.line, this.gore, '40%')
       return
     }
+    this.tapped = undefined
     this.onPly?.(ev)
     const still = this.alwaysSkip || document.hidden // nobody is watching: don't stall the game
     this.playing = !still
