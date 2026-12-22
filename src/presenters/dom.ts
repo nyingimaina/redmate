@@ -7,6 +7,7 @@ import type {
 
 import type { GoreLevel, StyledPresenter, WeaponPack } from './types'
 import { choosePromotion } from './promotion'
+import { checkOn, type Check } from '../core/check'
 import { captureCues, CRACK, CueRunner, moveCues, planCapture, planFinale, shards } from './choreo'
 export type { GoreLevel } from './types'
 
@@ -329,11 +330,16 @@ export class DomPresenter implements StyledPresenter {
     const still = this.alwaysSkip || document.hidden // nobody is watching: don't stall the game
     this.playing = !still
     this.beginSkip()
+    const check = ev.check && !ev.mate ? checkOn(ev.boardAfter, ev.mover === 'w' ? 'b' : 'w') : undefined
     try {
       if (!still) {
         if (ev.captured) await this.playCapture(ev)
         else await this.playMove(ev)
         if (ev.mate && !this.skipFlag) await this.playMate(ev)
+      }
+      if (check) { // heard even by someone who is looking elsewhere
+        this.onCue?.('check')
+        if (!still && !this.skipFlag) await this.playCheck(check, ev)
       }
     } finally {
       this.playing = false
@@ -379,6 +385,45 @@ export class DomPresenter implements StyledPresenter {
       const rook = this.pieces.get(ev.castle.rookFrom)
       if (rook) jobs.push(this.slide(rook, ev.castle.rookTo, 240))
     }
+    await Promise.all(jobs)
+  }
+
+  /** The attacker rears and jabs at the king; the king flinches under a flash of its line of attack. */
+  private async playCheck(check: Check, ev: PlyEvent) {
+    this.cleanup()
+    this.setPosition(ev.boardAfter) // the pieces where they now stand
+    const king = this.pieces.get(check.king)
+    if (!king) return
+    const ms = 1000
+    const to = this.center(check.king)
+    const jobs: Promise<void>[] = []
+    for (const sq of check.by) {
+      const attacker = this.pieces.get(sq)
+      if (!attacker) continue
+      const from = this.center(sq)
+      const dx = to.x - from.x, dy = to.y - from.y, len = Math.hypot(dx, dy) || 1
+      const jab = (squares: number, scale: number) => `translate(${(dx / len) * squares * 100}%,${(dy / len) * squares * 100}%) scale(${scale})`
+      attacker.style.zIndex = '7'
+      jobs.push(this.anim(attacker, [
+        { transform: jab(0, 1) }, { transform: jab(-0.18, 1.35), offset: 0.25 }, { transform: jab(0.45, 1.5), offset: 0.4 },
+        { transform: jab(0.35, 1.4), offset: 0.7 }, { transform: jab(0, 1) },
+      ], { duration: ms, easing: 'ease-in-out' }))
+      const beam = document.createElement('div')
+      beam.className = 'bc-beam'
+      beam.style.cssText = `left:${from.x}px;top:${from.y}px;width:${len}px;rotate:${Math.atan2(dy, dx)}rad`
+      this.fx.appendChild(beam)
+      jobs.push(this.anim(beam, [{ opacity: 0, scale: '0 1' }, { opacity: 0, scale: '0 1', offset: 0.25 }, { opacity: 1, scale: '1 1', offset: 0.4 }, { opacity: 0.8, scale: '1 1', offset: 0.7 }, { opacity: 0, scale: '1 1' }], { duration: ms }))
+    }
+    const ring = document.createElement('div')
+    ring.className = 'bc-ring'
+    const { left, top } = sqPos(check.king, this.orientation === 'b')
+    ring.style.cssText = `left:${left}%;top:${top}%`
+    this.fx.appendChild(ring)
+    jobs.push(this.anim(ring, [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(2.6)' }], { duration: 460, delay: 360, iterations: 1, fill: 'both' }))
+    king.style.zIndex = '6'
+    const shudder = (x: number, r: number, s = 1.2) => ({ transform: `translateX(${x}%) rotate(${r}deg) scale(${s})`, filter: 'drop-shadow(0 0 8px #ff1a2e)' })
+    jobs.push(this.anim(king, [shudder(0, 0, 1.35), shudder(-16, -16), shudder(14, 13), shudder(-11, -10), shudder(8, 7), shudder(-4, -3), { transform: 'none', filter: 'none' }], { duration: ms - 360, delay: 360 }))
+    jobs.push(this.banner('Check!', `${ev.mover === 'w' ? 'Black' : 'White'} king under attack`, this.gore, to.y / this.wrap.clientWidth >= 0.5 ? '25%' : '75%', ms))
     await Promise.all(jobs)
   }
 

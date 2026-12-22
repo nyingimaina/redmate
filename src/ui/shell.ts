@@ -49,6 +49,10 @@ function Shell({ bar, top, game, bottom, settings, moves }: Nodes) {
     document.getElementById('gear')!.setAttribute('aria-expanded', String(which === 'settings'))
     document.getElementById('movesbtn')!.setAttribute('aria-expanded', String(which === 'moves'))
   }, [which])
+  // Android's Back button (see MainActivity) asks here first: an open pane closes instead of the app.
+  useEffect(() => {
+    (window as unknown as { __back?: () => boolean }).__back = () => { if (which === null) return false; setWhich(null); return true }
+  }, [which])
   const shown = which ?? last // keep the old face while the pane slides out
   return createElement(
     ZestLayoutThemeProvider, { theme: 'dark' },

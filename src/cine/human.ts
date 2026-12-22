@@ -122,7 +122,13 @@ function carved(mat: THREE.MeshLambertMaterial, side: 'w' | 'b') {
         float shade = dot(texture2D(map, vMapUv).rgb, vec3(0.299, 0.587, 0.114));
         diffuseColor.rgb *= 0.55 + 1.6 * sqrt(shade);
       #endif`)
+    // A rim of light round the silhouette: gold for White, crimson for Black.
+    const rim = side === 'w' ? 'vec3(1.0, 0.68, 0.2)' : 'vec3(1.0, 0.08, 0.14)'
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      outgoingLight += ${rim} * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.5) * 0.9;
+      #include <opaque_fragment>`)
   }
+  mat.customProgramCacheKey = () => 'carved-' + side
 }
 
 export class Human implements Performer {
@@ -370,19 +376,50 @@ export class Human implements Performer {
 
   holding(shown: boolean) { this.weapon.visible = shown }
 
-  sway(along: number, across: number) {
-    // Added after posing, and posing starts afresh each time, so it never piles up.
+  /** Turn a bone about the world axes, on top of its pose. Posing starts afresh each frame. */
+  private turn(name: string, x: number, y: number, z: number) {
+    const bone = this.bone(name)
+    if (!bone) return
+    bone.quaternion.copy(wquat(bone.parent!).invert().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)).multiply(wquat(bone))))
+    bone.updateWorldMatrix(false, true)
+  }
+
+  sway(along: number, across: number, buckle: number) {
     this.root.updateMatrixWorld(true)
-    for (const [name, share] of [['Spine', 0.8], ['Spine2', 0.5], ['Neck', 0.9], ['Head', 0.9]] as const) {
-      const bone = this.bone(name)
-      if (!bone) continue
-      // The head trails the body and hangs forward.
-      const nod = name === 'Head' ? 0.5 : name === 'Neck' ? 0.2 : 0
-      const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(across * share, 0, -along * share))
-      if (nod) turn.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -nod * Math.sign(this.forward())))
-      bone.quaternion.copy(wquat(bone.parent!).invert().multiply(turn.multiply(wquat(bone))))
-      bone.updateWorldMatrix(false, true)
+    const f = Math.sign(this.forward())
+    const foot = () => Math.min(wpos(this.bone('L Foot')!).y, wpos(this.bone('R Foot')!).y)
+    const stood = foot()
+    // Knees go forward and the shins stay back; one knee gives more than the other.
+    for (const [side, share] of [['L', 1], ['R', 0.65]] as const) {
+      const a = buckle * share
+      this.turn(`${side} Thigh`, 0, 0, f * a)
+      this.turn(`${side} Calf`, 0, 0, -f * a * 2)
+      this.turn(`${side} Foot`, 0, 0, f * a)
     }
+    // Bent legs are shorter: lower the hips so the feet stay on the floor.
+    const hips = this.pelvis.dst
+    hips.position.copy(hips.parent!.worldToLocal(wpos(hips).setY(wpos(hips).y - (foot() - stood))))
+    hips.updateWorldMatrix(false, true)
+    // Body rolls, the head lags behind and drops.
+    this.turn('Spine', across * 0.8, 0, -along * 0.8 - f * buckle * 0.25)
+    this.turn('Spine2', across * 0.6, 0, -along * 0.5)
+    this.turn('Neck', across * 0.9, 0, -along * 0.7 - f * 0.25)
+    this.turn('Head', across * 1.3, 0, -along * 0.9 - f * 0.45)
+    // Dead arms swing against the body.
+    for (const [side, out] of [['L', 1], ['R', -1]] as const) {
+      this.turn(`${side} UpperArm`, -across * 1.1 + out * f * 0.1, 0, along * 1.4 + f * buckle * 0.5)
+      this.turn(`${side} Forearm`, -across * 0.5, 0, along * 0.6 + f * 0.2)
+    }
+  }
+
+  coil(amount: number) {
+    this.root.updateMatrixWorld(true)
+    const f = Math.sign(this.forward())
+    this.turn('Spine', 0, -f * 0.3 * amount, f * 0.15 * amount)
+    this.turn('Spine2', 0, -f * 0.4 * amount, f * 0.2 * amount)
+    this.turn('R UpperArm', 0, -f * 0.5 * amount, -f * 0.7 * amount)
+    this.turn('L UpperArm', 0, 0, f * 0.6 * amount)
+    this.turn('Head', 0, f * 0.55 * amount, 0) // eyes stay on the target
   }
 
   /** +1 if facing +X, -1 if turned round. */
@@ -450,6 +487,7 @@ export class Human implements Performer {
         geo.computeVertexNormals()
         const copy = material.clone() as THREE.MeshLambertMaterial
         copy.onBeforeCompile = material.onBeforeCompile // clone() leaves the recolouring behind
+        copy.customProgramCacheKey = material.customProgramCacheKey
         copy.side = THREE.DoubleSide
         piece.add(new THREE.Mesh(geo, copy))
       }

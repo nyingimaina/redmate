@@ -240,6 +240,7 @@ export class BlockPerformer implements Performer {
   arm() {}
   holding() {}
   sway() {}
+  coil() {}
   tint() {}
   point(at: 'head' | 'neck' | 'chest' | 'waist' | 'arm') {
     const y = { head: 1.55, neck: 1.35, chest: 1.1, waist: 0.85, arm: 1.1 }[at]

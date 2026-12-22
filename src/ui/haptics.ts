@@ -1,9 +1,10 @@
 // Phone vibration matched to what hit. Uses the web Vibration API (Android WebView and Chrome);
 // where it does not exist (desktop, iOS) every call is a silent no-op.
-export type Buzz = 'step' | 'blade' | 'polearm' | 'blunt' | 'arrow' | 'gun' | 'unarmed' | 'fall' | 'mate'
+export type Buzz = 'step' | 'blade' | 'polearm' | 'blunt' | 'arrow' | 'gun' | 'unarmed' | 'fall' | 'mate' | 'check'
 
 /** [vibrate, pause, vibrate...] in milliseconds. */
 export const PATTERNS: Record<Buzz, number[]> = {
+  check: [70, 60, 70, 90, 220], // two sharp knocks and a long one
   step: [12],
   blade: [28],
   polearm: [40],

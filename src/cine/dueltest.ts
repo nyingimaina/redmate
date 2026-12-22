@@ -1,12 +1,16 @@
 import { MEMORY, pickFinisher } from './finishers'
-import { actorsAt, buildDuel, cameraAt, FINISHERS, FREEZE_MS, healthAt, other, realAt, worldAt, type DuelPlan, type Mode } from './duel'
+import { actorsAt, buildDuel, cameraAt, FINISHERS, freezeOf, healthAt, other, realAt, worldAt, type DuelPlan, type Mode } from './duel'
 
 let failed = 0
 const ok = (c: boolean, m: string) => { console.log(`${c ? 'ok ' : 'FAIL'} - ${m}`); if (!c) failed++ }
 const plan = (mode: Mode, seed: number, extra: Partial<DuelPlan> = {}): DuelPlan => ({ mode, winner: 'w', finisher: 'behead', dominance: 0.3, seed, left: { w: 0.7, b: 0.4 }, ...extra })
 
 const all = FINISHERS.flatMap((f) => (['w', 'b'] as const).map((winner) => buildDuel(plan('duel', 3, { finisher: f.id, winner }))))
-ok(all.every((d) => d.duration > 7_500 && d.duration < 9_500), `every finish takes about 8 s (${(Math.min(...all.map((d) => d.duration)) / 1000).toFixed(1)}-${(Math.max(...all.map((d) => d.duration)) / 1000).toFixed(1)} s)`)
+ok(all.every((d) => d.duration > 12_000 && d.duration < 14_000), `every full finish plays for about 13 s, plus the dive in and out (${(Math.min(...all.map((d) => d.duration)) / 1000).toFixed(1)}-${(Math.max(...all.map((d) => d.duration)) / 1000).toFixed(1)} s)`)
+
+const short = FINISHERS.map((f) => buildDuel(plan('duel', 3, { finisher: f.id, short: true })))
+ok(short.every((d) => d.duration > 7_500 && d.duration < 9_500), 'the short ending keeps to about 8 s')
+ok(all[0]!.drawAt >= 4000, 'the dazed king is on show for four seconds before anything else')
 
 let finite = true, armed = true, jump = 0, sways = 0
 for (const d of [...all, buildDuel(plan('execution', 3)), buildDuel(plan('draw', 4))]) {
@@ -30,7 +34,7 @@ const d = all[0]!
 ok(JSON.stringify(actorsAt(d, d.drawAt)) !== JSON.stringify(actorsAt(d, d.drawAt, 500)), 'the dazed keep swaying while waiting for a tap')
 
 const freeze = realAt(d, d.killAt)
-ok(worldAt(d, freeze + 10) === worldAt(d, freeze + FREEZE_MS - 10) && cameraAt(d, freeze + 100).frozen, 'time stops on the killing blow while the camera moves')
+ok(worldAt(d, freeze + 10) === worldAt(d, freeze + freezeOf(d.plan) - 10) && cameraAt(d, freeze + 100).frozen, 'time stops on the killing blow while the camera moves')
 ok(all.every((x) => x.cues.every((c, i) => i === 0 || c.t >= x.cues[i - 1]!.t)), 'cues are in order')
 ok(!buildDuel(plan('draw', 1)).cues.some((c) => ['sever', 'stab', 'crush', 'gun', 'blast'].includes(c.kind)), 'a draw kills nobody')
 ok(all.every((x) => { const lose = other(x.plan.winner); return healthAt(x, lose, 0) > 0 && healthAt(x, lose, 0) < 0.1 && healthAt(x, lose, x.killAt) === 0 && healthAt(x, x.plan.winner, x.worldEnd) === x.plan.left![x.plan.winner] }), 'the loser starts on a sliver and empties on the blow; the winner shows what is left of their army')

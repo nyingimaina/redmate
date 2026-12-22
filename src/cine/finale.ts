@@ -12,6 +12,7 @@ export { loadHumans } from './human'
 type Opts = Pick<CineSpec, 'gore' | 'volume'> & {
   /** Sides played at this screen. */
   local?: Color[]
+  short?: boolean
   board: CineSpec['board']
   orientation: Color
   stats?: CineSpec['stats']
@@ -44,7 +45,7 @@ function spec(roster: Roster, o: Opts, winner: Color, mode: Mode, finisher: Fini
     names: { w: king('w')?.name ?? 'The king', b: king('b')?.name ?? 'The king' },
     title, line, gore: o.gore, volume: o.volume,
     tap: mode !== 'draw' && !!o.local?.includes(winner),
-    board: o.board, orientation: o.orientation, stats: o.stats,
+    board: o.board, orientation: o.orientation, stats: o.stats, short: o.short,
   }
 }
 

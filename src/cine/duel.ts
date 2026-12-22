@@ -16,6 +16,8 @@ export interface DuelPlan {
   mode: Mode; winner: Color; finisher: Finisher; dominance: number; seed: number
   /** Share of each side's army still standing, 0..1: where the health bars start. */
   left?: Record<Color, number>
+  /** The quick ending, for players who have seen it enough. */
+  short?: boolean
 }
 
 export type Strike = 'slashA' | 'slashB' | 'slashC' | 'heavy' | 'thrust' | 'shove'
@@ -42,8 +44,10 @@ export interface Actor {
   lift: number
   lean: number
   pose: Pose
-  /** Upper body and head rolling about: along the line of the fight, and across it (radians). */
-  sway?: [number, number]
+  /** Out on their feet: body rolling along and across the line of the fight, and knees giving (radians). */
+  sway?: [number, number, number]
+  /** 0..1: twisted back, winding up for the blow. */
+  coil?: number
   /** Nothing in the hand: dazed, or not yet drawn. */
   empty?: boolean
 }
@@ -72,9 +76,11 @@ export const lerp = (a: number, b: number, u: number) => a + (b - a) * u
 export const smooth = (u: number) => u * u * (3 - 2 * u)
 export const ramp = (t: number, a: number, b: number) => clamp01((t - a) / (b - a))
 
-const DAZE = 1800, DRAW = 900, FINISH = 3800, OUTRO = 600
+/** Scene-time lengths: how long the loser sways, the weapon takes to come out, and the tail. */
+const pace = (plan: DuelPlan) => (plan.short ? { daze: 1800, draw: 900, outro: 600 } : { daze: 4000, draw: 2000, outro: 0 })
+const FINISH = 3800
 const KILL = 1400 // within the finisher
-export const FREEZE_MS = 1000
+export const freezeOf = (plan: DuelPlan) => (plan.short ? 1000 : 1500)
 /** A dazed king has almost nothing left. */
 const SLIVER = 0.08
 
@@ -89,8 +95,9 @@ export const fireAt = (d: Pick<Duel, 'plan' | 'killAt'>) => d.killAt - lead(fini
 export const landsAt = (d: Pick<Duel, 'plan' | 'killAt'>) => d.killAt + (finisher(d.plan.finisher).shot ? 40 : 0)
 
 export function buildDuel(plan: DuelPlan): Duel {
-  const drawAt = DAZE, finishAt = DAZE + DRAW, killAt = finishAt + KILL
-  const worldEnd = plan.mode === 'draw' ? finishAt + 1900 : finishAt + FINISH + OUTRO
+  const { daze: drawAt, draw, outro } = pace(plan)
+  const finishAt = drawAt + draw, killAt = finishAt + KILL
+  const worldEnd = plan.mode === 'draw' ? finishAt + 1900 : finishAt + FINISH + outro
   const duel: Duel = { plan, drawAt, finishAt, killAt, worldEnd, duration: 0, cues: [], health: { w: [], b: [] } }
   duel.duration = realAt(duel, worldEnd)
 
@@ -137,7 +144,10 @@ export const healthAt = (d: Duel, c: Color, w: number) => d.health[c].reduce((le
 /** [scene-time length, playback rate]; a rate of 0 is the freeze, whose first figure is real time. */
 function segments(d: Pick<Duel, 'plan' | 'finishAt' | 'killAt' | 'worldEnd'>): [number, number][] {
   if (d.plan.mode === 'draw') return [[d.worldEnd, 1]]
-  return [[d.finishAt, 1], [KILL - 350, 1.2], [350, 1.6], [FREEZE_MS, 0], [500, 1], [d.worldEnd - d.killAt - 500, 0.9]]
+  const freeze = freezeOf(d.plan)
+  if (d.plan.short) return [[d.finishAt, 1], [KILL - 350, 1.2], [350, 1.6], [freeze, 0], [500, 1], [d.worldEnd - d.killAt - 500, 0.9]]
+  // Slow wind-up, sudden blow, frozen moment, slow collapse.
+  return [[d.finishAt, 1], [KILL - 300, 0.75], [300, 1.6], [freeze, 0], [700, 0.5], [d.worldEnd - d.killAt - 700, 1]]
 }
 
 export function worldAt(d: Duel, t: number) {
@@ -172,14 +182,16 @@ const closeIn = (u: number, from: number, hit: number, hold: number, done: numbe
 const NEUTRAL = 0.9
 
 /** Out on their feet: rocking in loose, uneven circles, the odd stumble. Never quite repeats. */
-function daze(x: number, time: number, strength: number, knees: boolean, phase: number): Actor {
+function daze(x: number, time: number, strength: number, down: number, phase: number): Actor {
   const t = time / 1000 + phase
   const along = (Math.sin(t * 2.3) * 0.3 + Math.sin(t * 3.7 + 1) * 0.11) * strength
   const across = (Math.cos(t * 1.9) * 0.26 + Math.sin(t * 4.3) * 0.07) * strength
-  const a = actor(x + Math.sin(t * 1.6) * 0.14 * strength * (knees ? 0 : 1),
-    knees ? { act: 'kneel', p: 0, mix: 1 } : { act: 'dazed', p: t, mix: 1, limp: true })
-  a.sway = [along, across]
-  a.lean = knees ? 0 : along * 0.35
+  const a = actor(x + Math.sin(t * 1.6) * 0.14 * strength * (1 - down),
+    down > 0 ? { act: 'kneel', p: 0, mix: down, limp: true } : { act: 'dazed', p: t, mix: 1, limp: true })
+  // Knees soft, with a lurch every few seconds where they nearly go.
+  const buckle = (1 - down) * (0.22 + 0.34 * Math.max(0, Math.sin(t * 1.55)) ** 3) * strength
+  a.sway = [along, across, buckle]
+  a.lean = along * 0.35 * (1 - down)
   a.empty = true
   return a
 }
@@ -192,7 +204,7 @@ export function actorsAt(d: Duel, w: number, idle = 0): Record<Color, Actor> {
     const out = {} as Record<Color, Actor>
     const fall = smooth(ramp(w, d.drawAt, d.drawAt + 1700))
     for (const c of ['w', 'b'] as const) {
-      const a = daze(sign(c) * NEUTRAL, w + idle, 1 - fall, false, c === 'w' ? 0 : 2.1)
+      const a = daze(sign(c) * NEUTRAL, w + idle, 1 - fall, 0, c === 'w' ? 0 : 2.1)
       if (fall > 0) a.pose = { act: 'die', p: fall, mix: ramp(w, d.drawAt, d.drawAt + 300), limp: true }
       out[c] = a
     }
@@ -200,17 +212,22 @@ export function actorsAt(d: Duel, w: number, idle = 0): Record<Color, Actor> {
   }
   const k = w - d.finishAt
   const a = actor(sign(winner) * NEUTRAL, guard(w + idle))
+  // One who gave up kneels throughout. Otherwise he stays on his feet to be seen swaying, and only
+  // sinks (if the finisher wants him low) once the weapon is coming out.
+  const down = plan.mode === 'execution' ? 1 : kneels(plan) ? smooth(ramp(w, d.drawAt, d.drawAt + 800)) : 0
   // The sway settles as the blow comes in, so there is something to aim at.
-  const b = daze(sign(loser) * NEUTRAL, w + idle, 1 - 0.9 * smooth(ramp(k, 300, 900)), kneels(plan), 0.7)
+  const b = daze(sign(loser) * NEUTRAL, w + idle, 1 - 0.9 * smooth(ramp(k, 300, 900)), down, 0.7)
   if (w < d.finishAt) {
     const u = w - d.drawAt
     a.empty = u < 0
-    if (u >= 0) a.pose = { act: 'heavy', p: 0.4 * smooth(ramp(u, 0, 450)), mix: ramp(u, 0, 250) * (1 - ramp(u, DRAW - 150, DRAW)), aim: [0.25, 1] }
+    if (u >= 0) a.pose = { act: 'heavy', p: 0.4 * smooth(ramp(u, 0, (d.finishAt - d.drawAt) * 0.45)), mix: ramp(u, 0, 250) * (1 - ramp(u, d.finishAt - d.drawAt - 150, d.finishAt - d.drawAt)), aim: [0.25, 1] }
   } else {
     const def = finisher(plan.finisher)
     const dies = smooth(ramp(k, KILL + 700, KILL + 2300))
     const stance = b.pose
     b.pose = dies > 0 ? { act: 'die', p: dies, mix: ramp(k, KILL + 700, KILL + 1000), limp: !kneels(plan) } : stance
+    // Wind right back before a hand-delivered blow, then unleash.
+    if (!['shoot', 'cast', 'throw', 'disarm'].includes(def.move)) a.coil = smooth(ramp(k, 100, KILL - 450)) * (1 - ramp(k, KILL - 300, KILL - 60)) * (plan.short ? 0.6 : 1)
     const thrust = () => {
       const out = smooth(ramp(k, KILL + 1400, KILL + 1800))
       const rise = def.move === 'impale' ? smooth(ramp(k, KILL + 100, KILL + 900)) * (1 - smooth(ramp(k, KILL + 1300, KILL + 1600))) : 0
@@ -260,12 +277,14 @@ export function cameraAt(d: Duel, t: number, idle = 0): Shot {
   if (draw) { const u = smooth(ramp(w, 0, d.worldEnd)); return at(lerp(-0.2, 0.5, u), lerp(1.1, 2.3, u), lerp(4.2, 5, u), mid, lerp(1, 0.6, u)) }
   const loser = other(d.plan.winner), victim = a[loser].x
   const near = sign(loser) * 0.5 // favour the loser's side
-  if (w < d.drawAt) { const u = smooth(ramp(w, 0, d.drawAt)); return at(lerp(-near * 0.6, near * 0.3, u), 1.15, lerp(4.4, 3.5, u), lerp(mid, victim, 0.45), 1.05) }
-  if (w < d.finishAt) { const u = smooth(ramp(w, d.drawAt, d.finishAt)); return at(-near * lerp(1.1, 0.8, u), lerp(0.8, 1.1, u), 3.5, lerp(mid, a[d.plan.winner].x, 0.5), 1.15) }
+  const long = !d.plan.short
+  // Long version: drift in on the dazed king until there is no mistaking the state he is in.
+  if (w < d.drawAt) { const u = smooth(ramp(w, 0, d.drawAt)); return at(lerp(-near * 0.6, near * 0.3, u), 1.15, lerp(4.4, long ? 2.9 : 3.5, u), lerp(mid, victim, long ? lerp(0.3, 0.85, u) : 0.45), lerp(1.05, long ? 1.15 : 1.05, u)) }
+  if (w < d.finishAt) { const u = smooth(ramp(w, d.drawAt, d.finishAt)); return at(-near * lerp(1.1, 0.7, u), lerp(long ? 0.55 : 0.8, long ? 0.9 : 1.1, u), long ? lerp(3.4, 3.7, u) : 3.5, lerp(mid, a[d.plan.winner].x, long ? 0.35 : 0.5), long ? 1.25 : 1.15) }
   const far = ranged(finisher(d.plan.finisher)) // keep both in frame when the shot crosses the gap
   const freezeFrom = realAt(d, d.killAt)
-  if (t >= freezeFrom && t < freezeFrom + FREEZE_MS) {
-    const u = smooth((t - freezeFrom) / FREEZE_MS)
+  if (t >= freezeFrom && t < freezeFrom + freezeOf(d.plan)) {
+    const u = smooth((t - freezeFrom) / freezeOf(d.plan))
     return at(lerp(near, -near * 2.2, u), 1.1 + 0.7 * Math.sin(Math.PI * u), 4 - 0.4 * Math.sin(Math.PI * u), lerp(mid, victim, far ? 0.3 : 0.6), 1.1, true)
   }
   const k = w - d.finishAt

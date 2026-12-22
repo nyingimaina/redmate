@@ -34,6 +34,18 @@ export const yourTurn = (threat = 0): Recipe => (c) => {
   }
 }
 
+/**
+ * Check. Nothing like the turn knock: a blade struck hard, then two brass-like stabs a semitone
+ * apart and a falling boom. It should lift the head of someone who is not looking.
+ */
+export const checkAlarm: Recipe = (c) => {
+  noise(c, { type: 'highpass', f0: 3200, dur: 0.05, gain: 0.9, a: 0.001 })
+  for (const f of [2210, 2960, 4430]) tone(c, { type: 'square', f0: f, f1: f * 0.99, dur: 0.45, gain: 0.07, a: 0.001 }) // ringing steel
+  for (const [at, long] of [[0.06, 0.16], [0.28, 0.6]] as const)
+    for (const f of [311, 330, 622]) tone(c, { type: 'sawtooth', f0: f, f1: f * 0.98, at, dur: long, gain: 0.17, a: 0.01, filter: { type: 'lowpass', f: 2600, q: 0.8 } })
+  tone(c, { f0: 140, f1: 34, at: 0.28, dur: 0.8, gain: 0.9, a: 0.004 })
+}
+
 /** Two war drums and a low swell: the board is about to open into the fight. */
 export const kingsMeet: Recipe = (c) => {
   for (const [at, gain] of [[0, 1], [0.42, 0.75], [0.62, 0.9]] as const) tone(c, { f0: 110, f1: 38, at, dur: 0.45, gain })

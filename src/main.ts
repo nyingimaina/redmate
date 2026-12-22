@@ -18,7 +18,7 @@ import { RECIPES } from './audio/recipes'
 import { DomPresenter } from './presenters/dom'
 import { buzz, setHaptics } from './ui/haptics'
 import { gameStats } from './core/stats'
-import { crumble, kingsMeet } from './audio/alerts'
+import { checkAlarm, crumble, kingsMeet } from './audio/alerts'
 import { threatTo } from './audio/threat'
 import { attention } from './ui/attention'
 import { Tempo } from './transport/tempo'
@@ -62,6 +62,7 @@ const cineOpts = () => {
     local: ($<HTMLSelectElement>('mode').value === 'hot' ? ['w', 'b'] : [mine]) as Color[],
     board: last?.kind === 'gameover' ? last.boardAfter : plies[plies.length - 1]?.boardAfter ?? boardOf(new Chess()),
     orientation: mine,
+    short: $<HTMLInputElement>('shortend').checked,
     stats: gameStats(game!.log, game!.roster, performance.now() - startedAt),
   }
 }
@@ -168,6 +169,7 @@ function applySettings(p: StyledPresenter) {
       }
       else end()
     }
+    else if (id === 'check') { music.duck(1800); sfx.run(checkAlarm); buzz('check') }
     else if (id === 'crumble') { sfx.run(crumble); buzz('blunt') }
     else {
       sfx.play(id)
@@ -391,6 +393,8 @@ for (const [id, key] of [['tempo', 'bc:tempo'], ['depth', 'bc:level']] as const)
     else if (presenter) presenter.tempo = Number(el.value)
   })
 }
+$<HTMLInputElement>('shortend').checked = localStorage.getItem('bc:shortend') === 'on'
+$<HTMLInputElement>('shortend').addEventListener('change', (e) => localStorage.setItem('bc:shortend', (e.target as HTMLInputElement).checked ? 'on' : 'off'))
 $<HTMLInputElement>('alerts').checked = localStorage.getItem('bc:alerts') !== 'off'
 $<HTMLInputElement>('alerts').addEventListener('change', (e) => {
   const on = (e.target as HTMLInputElement).checked

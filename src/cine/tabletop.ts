@@ -37,6 +37,7 @@ export class Tabletop {
   readonly group = new THREE.Group()
   private pieces: { obj: THREE.Group; square: Square; color: Color; type: PieceType; home: THREE.Vector3 }[] = []
   private centre = new THREE.Vector3()
+  private wood: { mat: THREE.MeshLambertMaterial; base: THREE.Color; glow: THREE.Color }[] = []
   private kingHome: Partial<Record<Color, THREE.Vector3>> = {}
 
   /** `loser` stands at x = `loserX`; `bottom` is the side nearest the viewer on screen. */
@@ -61,6 +62,7 @@ export class Tabletop {
 
     const shapes = new Map<PieceType, THREE.BufferGeometry>()
     const wood = { w: new THREE.MeshLambertMaterial({ color: IVORY, emissive: 0x6a6252 }), b: new THREE.MeshLambertMaterial({ color: EBONY, emissive: 0x1c0a10 }) }
+    this.wood = [wood.w, wood.b].map((mat) => ({ mat, base: mat.color.clone(), glow: mat.emissive.clone() }))
     for (const [square, p] of Object.entries(board)) {
       const obj = carve(p.type, p.color, shapes, wood[p.color])
       const home = local(square).add(this.centre)
@@ -79,6 +81,8 @@ export class Tabletop {
    * `fallen`: on the way back, the beaten king's piece lies toppled.
    */
   arrange(rise: number, fallen: boolean) {
+    // The watchers step into shadow so the eye stays on the kings.
+    for (const w of this.wood) { w.mat.color.copy(w.base).multiplyScalar(1 - 0.55 * rise); w.mat.emissive.copy(w.glow).multiplyScalar(1 - 0.75 * rise) }
     for (const p of this.pieces) {
       const king = p.type === 'k'
       // Kings turn into the fighters.

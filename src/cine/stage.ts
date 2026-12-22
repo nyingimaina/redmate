@@ -8,7 +8,7 @@ import { buzz, type Buzz } from '../ui/haptics'
 import type { Appearance } from '../rig/types'
 import type { BoardState, Color } from '../core/types'
 import { FOV, Tabletop } from './tabletop'
-import { actorsAt, buildDuel, cameraAt, FREEZE_MS, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
+import { actorsAt, buildDuel, cameraAt, freezeOf, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
 import { BlockPerformer, disposeFighterMaterials } from './fighter'
 import { finisher, type FinisherDef } from './finishers'
 import { FinisherFx } from './fx'
@@ -39,7 +39,7 @@ const SIDES = ['w', 'b'] as const
 /** How long the finisher waits for a tap. */
 const PATIENCE = 3000
 /** Down from the board into the fight, and back; and the beat on the last shot before leaving it. */
-const DIVE = 1100, LINGER = 700
+const paceOf = (short?: boolean) => (short ? { in: 1100, out: 1100, linger: 700 } : { in: 2500, out: 1800, linger: 300 })
 
 /** Deterministic noise so the scene is identical on every replay. */
 const rand = (i: number, salt: number) => { const x = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return x - Math.floor(x) }
@@ -176,6 +176,7 @@ export class CineScene {
       if (contact) k.hitAt[act] = contact.hit
       k.pose(a.pose)
       if (a.sway) k.sway(...a.sway)
+      if (a.coil) k.coil(a.coil)
       let x = a.x, z = 0
       if (a.lunge > 0 && contact) {
         const foe = actors[other(c)].x, f = face(c)
@@ -563,7 +564,9 @@ async function renderSound(duel: Duel, wet: boolean): Promise<AudioBuffer> {
   // A heart labouring while the loser sways, then racing as the blow comes.
   const drawn = realAt(duel, duel.drawAt)
   const kill = duel.plan.mode === 'draw' ? drawn : realAt(duel, duel.killAt)
-  for (let t = 100; t < kill - 300; t += t < drawn ? 850 : 480) { drum(t, 0.5); drum(t + 190, 0.32) }
+  // In the long version the heart stops just before the blow: a moment of nothing.
+  const hush = duel.plan.short ? 300 : 1000
+  for (let t = 100; t < kill - hush; t += t < drawn ? 850 : 480) { drum(t, 0.5); drum(t + 190, 0.32) }
   duel.cues.forEach((c, i) => {
     switch (c.kind) {
       case 'swing': hit(swoosh, c.t, 1, i); break
@@ -573,7 +576,7 @@ async function renderSound(duel: Duel, wet: boolean): Promise<AudioBuffer> {
       case 'crush': hit((x) => impactSound(x, 'blunt', wet), c.t, 0.75, i); hit((x) => impactSound(x, 'blunt', wet), c.t + 70, 1.2, i + 1); break
       case 'stab': hit((x) => impactSound(x, 'polearm', wet), c.t, 0.85, i); break
       case 'fall': hit((x) => bodyFall(x, wet && duel.plan.mode !== 'draw'), c.t, 0.85, i); break
-      case 'riser': tone(60, 240, c.t, realAt(duel, duel.killAt), 0.22); tone(52, 44, realAt(duel, duel.killAt) + 150, realAt(duel, duel.killAt) + FREEZE_MS, 0.45); break
+      case 'riser': tone(60, 240, c.t, realAt(duel, duel.killAt), 0.22); tone(52, 44, realAt(duel, duel.killAt) + 150, realAt(duel, duel.killAt) + freezeOf(duel.plan), 0.45); break
       case 'gun': hit(gunshot, c.t, 1, i); break
       case 'bow': hit(bowRelease, c.t, 1, i); break
       case 'saw': case 'blast': case 'fire': case 'beam': case 'ice': case 'zap': case 'void': case 'chain': case 'hum': { const voice = c.kind; hit((x) => weaponSound(x, voice), c.t, 1, i); break }
@@ -678,6 +681,7 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
   // The wait for the winner's tap: the story stops, the dazed king keeps swaying.
   const holdAt = spec.tap && spec.mode !== 'draw' ? realAt(shot.duel, shot.duel.drawAt) : Infinity
   let thumped = 0, raf = 0, last = 0
+  const timing = paceOf(spec.short)
   let began = 0, start = 0, ending = 0
   let waitingSince = 0, waited = 0, released = false, tapped = false, skipped = false
   const gaps: number[] = []
@@ -715,12 +719,12 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
     else gaps.push(now - last)
     last = now
     if (ending) { // back up to the board, then the result
-      const u = 1 - (now - ending) / DIVE
+      const u = 1 - (now - ending) / timing.out
       draw(total, waited, Math.max(0, u), true)
       if (u <= 0) { cancelAnimationFrame(raf); root.classList.add('ended'); onResult?.(); console.log('[cine]', JSON.stringify(stats())) }
       return
     }
-    if (now - began < DIVE && !skipped) { draw(0, 0, (now - began) / DIVE); return }
+    if (now - began < timing.in && !skipped) { draw(0, 0, (now - began) / timing.in); return }
     if (!start) { start = now; playSound() }
     let t = now - start
     if (!released && t >= holdAt) {
@@ -734,7 +738,7 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
     if (skipped) { t = total; released = true; prompt.classList.remove('on') }
     draw(Math.min(t, total))
     for (; thumped < cues.length && t >= cues[thumped]!.t; thumped++) { const kind = BUZZ[cues[thumped]!.kind]; if (kind && !skipped) buzz(kind) }
-    if (t >= total + LINGER || skipped) { ending = now; shout.classList.remove('on') }
+    if (t >= total + timing.linger || skipped) { ending = now; shout.classList.remove('on') }
   }
 
   const run = () => {
@@ -763,8 +767,9 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
     }
     // One gesture does the obvious thing: finish him while waiting, otherwise jump to the result.
     const tap = () => {
-      if (waitingSince && !released) tapped = true
-      else if (!ending && !(spec.tap && !released)) skipped = true
+      // A tap before the wait means they are ready: no need to stop for them.
+      if (spec.tap && !released) tapped = true
+      else if (!ending) skipped = true
     }
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close()

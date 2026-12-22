@@ -12,6 +12,7 @@ import { appearanceOf } from '../rig/appearance'
 import { attackClip, deathClip, REACTION_CLIPS } from '../rig/clips'
 import type { PixiActor, PixiActorProvider } from '../rig/pixi/paperdoll'
 import { choosePromotion } from './promotion'
+import { checkOn, type Check } from '../core/check'
 
 const S = 100 // logical square size; the whole board is 800x800 and is scaled to fit
 const W = S * 8
@@ -500,11 +501,16 @@ export class PixiPresenter implements StyledPresenter {
     this.playing = !still
     this.skipFlag = false
     this.info(undefined)
+    const check = ev.check && !ev.mate ? checkOn(ev.boardAfter, ev.mover === 'w' ? 'b' : 'w') : undefined
     try {
       if (!still) {
         if (ev.captured) await this.playCapture(ev)
         else await this.playMove(ev)
         if (ev.mate && !this.skipFlag) await this.playMate(ev)
+      }
+      if (check) { // heard even by someone who is looking elsewhere
+        this.onCue?.('check')
+        if (!still && !this.skipFlag) await this.playCheck(check, ev)
       }
     } finally {
       this.playing = false
@@ -653,6 +659,58 @@ export class PixiPresenter implements StyledPresenter {
     const plan = planCapture({ gore: this.gore, victimScreenRow: this.cell(mate.square).row, carved: !this.provider, tempo: this.tempo })
     const weapon = ev.attackerId ? ch?.[ev.attackerId]?.weapon.class : undefined
     await this.impact(attacker, king, mate.square, d, plan, weapon)
+  }
+
+  /** The attacker rears and jabs at the king; the king flinches under a flash of its line of attack. */
+  private async playCheck(check: Check, ev: PlyEvent) {
+    this.cleanup()
+    this.setPosition(ev.boardAfter) // the pieces where they now stand
+    const king = this.pieces.get(check.king)
+    if (!king) return
+    const ms = 1000, to = this.center(check.king)
+    const between = (p: number, a: number, b: number) => Math.max(0, Math.min(1, (p - a) / (b - a)))
+    const jobs: Promise<void>[] = []
+    for (const sq of check.by) {
+      const v = this.pieces.get(sq)
+      if (!v) continue
+      const dx = to.x - v.bx, dy = to.y - v.by, len = Math.hypot(dx, dy) || 1
+      v.zIndex = 7
+      v.busy = true
+      v.actor?.face(dx)
+      v.actor?.expression('fierce')
+      const clip = attackClip('slash', 'blade')
+      const beam = new Graphics().rect(0, -5, len, 10).fill(0xff1a2e)
+      beam.position.set(v.bx, v.by)
+      beam.rotation = Math.atan2(dy, dx)
+      beam.alpha = 0
+      this.fxLayer.addChild(beam)
+      jobs.push(this.tween(ms, (p) => {
+        const reach = -0.18 * between(p, 0, 0.25) + 0.63 * between(p, 0.25, 0.4) - 0.45 * between(p, 0.7, 1)
+        v.position.set(v.bx + (dx / len) * reach * S, v.by + (dy / len) * reach * S)
+        v.scale.set(1 + 0.45 * between(p, 0, 0.25) * (1 - between(p, 0.7, 1)))
+        v.actor?.play(clip, p)
+        beam.scale.x = between(p, 0.25, 0.4)
+        beam.alpha = (p < 0.25 ? 0 : 0.85) * (1 - between(p, 0.7, 1))
+      }, { ease: (p) => p }))
+    }
+    const ring = new Graphics().circle(0, 0, S / 2).stroke({ width: 8, color: 0xff1a2e })
+    ring.position.set(to.x, to.y)
+    this.fxLayer.addChild(ring)
+    king.zIndex = 6
+    king.busy = true
+    king.actor?.expression('shock')
+    jobs.push(this.tween(ms, (p) => {
+      const u = between(p, 0.36, 0.82)
+      ring.alpha = u > 0 ? 1 - u : 0
+      ring.scale.set(0.6 + 2 * u)
+      const shake = p < 0.36 ? 0 : (1 - between(p, 0.36, 1))
+      king.position.set(king.bx + Math.sin(p * 55) * 14 * shake, king.by)
+      king.rotation = Math.sin(p * 47) * 0.28 * shake
+      king.scale.set(1 + 0.25 * shake)
+    }, { ease: (p) => p }))
+    void this.shake()
+    jobs.push(this.banner('Check!', `${ev.mover === 'w' ? 'Black' : 'White'} king under attack`, this.gore, to.y >= W / 2 ? W * 0.25 : W * 0.75, ms))
+    await Promise.all(jobs)
   }
 
   // ================= effects =================
