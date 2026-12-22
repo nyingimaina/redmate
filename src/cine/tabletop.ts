@@ -18,7 +18,7 @@ const PROFILE: Record<PieceType, [number, number][]> = {
   k: [[0.33, 0], [0.33, 0.09], [0.19, 0.17], [0.12, 0.64], [0.22, 0.7], [0.13, 0.75], [0.19, 0.93], [0.05, 0.98], [0, 0.98]],
 }
 
-function carve(type: PieceType, color: Color, shapes: Map<PieceType, THREE.BufferGeometry>, mat: THREE.Material) {
+export function carve(type: PieceType, color: Color, shapes: Map<PieceType, THREE.BufferGeometry>, mat: THREE.Material) {
   let geo = shapes.get(type)
   if (!geo) shapes.set(type, (geo = new THREE.LatheGeometry(PROFILE[type].map(([r, y]) => new THREE.Vector2(r, y)), 20)))
   const group = new THREE.Group()
@@ -48,7 +48,7 @@ export class Tabletop {
     this.centre.set(loserX, 0, 0).sub(local(kingAt))
 
     const { light: LIGHT, dark: DARK, frame } = boardColors()
-    const tiles = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.08, 1), new THREE.MeshBasicMaterial({ fog: false }), 64)
+    const tiles = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.08, 1), new THREE.MeshBasicMaterial({ fog: false, toneMapped: false }), 64)
     const d = new THREE.Object3D()
     for (let i = 0; i < 64; i++) {
       const file = i % 8, rank = Math.floor(i / 8)
@@ -74,6 +74,8 @@ export class Tabletop {
       this.pieces.push({ obj, square, color: p.color, type: p.type, home })
     }
   }
+
+  get middle() { return this.centre }
 
   /** Is there board underfoot here? */
   onBoard(x: number, z: number) { return Math.abs(x - this.centre.x) <= 4.15 && Math.abs(z - this.centre.z) <= 4.15 }

@@ -19,8 +19,8 @@ export interface Performer {
   /** Swap to a finishing weapon, or back to the king's own. */
   arm(id?: WeaponId): void
   holding(shown: boolean): void
-  /** Stagger on top of the pose: body and arms roll along and across the fight, knees give. */
-  sway(along: number, across: number, buckle: number): void
+  /** Stagger on top of the pose: hips, trunk and arms roll along and across the fight, knees give over planted feet. */
+  sway(along: number, across: number, buckle: number, plant: number): void
   /** Twist back ready to strike, 0..1. */
   coil(amount: number): void
   /** Wash the whole body towards a colour: scorched, frozen. 0 puts it back. */

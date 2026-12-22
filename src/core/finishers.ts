@@ -1,7 +1,7 @@
 // Finisher content as DATA. The attacker's WEAPON CLASS picks the attack family; the victim's
 // piece type picks the death. Culture and gender never change lethality (they only change
 // names/looks). Presenters map the ids to visuals.
-import type { Character, PieceType, WeaponClass } from './types'
+import type { Character, Color, PieceType, WeaponClass } from './types'
 
 export interface Variant {
   id: string
@@ -73,17 +73,20 @@ export function describeFinisher(opts: {
   id: string
   attackerType: PieceType
   victimType: PieceType
+  /** The side striking. */
+  color: Color
+  /** Only for the weapon: captions name pieces, never people. */
   attacker?: Character
-  victim?: Character
   /** Which weapon names to show. Purely a presentation choice; not synced. */
   pack?: 'real' | 'scifi'
 }): FinisherInfo {
-  const { id, attackerType, victimType, attacker, victim, pack = 'real' } = opts
+  const { id, attackerType, victimType, color, attacker, pack = 'real' } = opts
   const cls = attacker?.weapon.class ?? 'unarmed'
   const parsed = parseFinisher(id, cls, victimType)
   if (!parsed) return { title: 'FINISHER', line: '', attackId: '', deathId: '' }
-  const aName = attacker ? attacker.name.toUpperCase() : pieceName(attackerType)
-  const vName = victim ? victim.name.toUpperCase() : pieceName(victimType)
+  const [ours, theirs] = color === 'w' ? ['WHITE', 'BLACK'] : ['BLACK', 'WHITE']
+  const aName = `${ours} ${pieceName(attackerType)}`
+  const vName = `${theirs} ${pieceName(victimType)}`
   const special = OVERRIDES[`${attackerType}>${victimType}`]
   const sentence = `${aName} ${parsed.attack.verb} ${vName}`
   const title = special ?? sentence

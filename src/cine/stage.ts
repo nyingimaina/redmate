@@ -10,7 +10,7 @@ import type { BoardState, Color } from '../core/types'
 import { FOV, Tabletop } from './tabletop'
 import { canRecord, give, record } from './clip'
 import { simulate, type Fall, type V } from './ragdoll'
-import { actorsAt, buildDuel, cameraAt, freezeOf, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
+import { SWING, actorsAt, buildDuel, cameraAt, freezeOf, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
 import { BlockPerformer, disposeFighterMaterials } from './fighter'
 import { finisher, type FinisherDef } from './finishers'
 import { FinisherFx } from './fx'
@@ -71,6 +71,7 @@ export class CineScene {
   private embers: THREE.Points
   private smoke: THREE.Sprite[] = []
   private shadows: Record<Color, THREE.Mesh>
+  private floor: THREE.Mesh
   /** The loser's crumple, worked out in advance, and whether it took him off the board. */
   private fall?: Fall
   private fellOff = false
@@ -84,20 +85,31 @@ export class CineScene {
     s.background = new THREE.Color(0x12090b)
     s.fog = new THREE.Fog(0x12090b, 14, 30)
     // Lighting does the grading: dim cool fill, warm key, hard warm rim from the sunset behind.
-    s.add(new THREE.HemisphereLight(0x8899cc, 0x1a0806, 0.85))
-    const key = new THREE.DirectionalLight(0xffd9b0, 1.4); key.position.set(2, 4, 5); s.add(key)
-    const rim = new THREE.DirectionalLight(0xff7a2a, 3); rim.position.set(-1, 2.2, -5); s.add(rim)
-    const back = new THREE.DirectionalLight(0x5a7dff, 1.1); back.position.set(5, 1.5, -2); s.add(back)
+    s.add(new THREE.HemisphereLight(0x9fb0e0, 0x2a100a, 0.7))
+    const key = new THREE.DirectionalLight(0xffe2bd, 2.6); key.position.set(2.5, 5.5, 3.5); s.add(key)
+    key.castShadow = true
+    key.shadow.mapSize.set(1024, 1024)
+    key.shadow.radius = 4
+    key.shadow.bias = -0.0008
+    Object.assign(key.shadow.camera, { left: -3.2, right: 3.2, top: 3.2, bottom: -3.2, near: 1, far: 12 })
+    const rim = new THREE.DirectionalLight(0xff7a2a, 3.4); rim.position.set(-2.5, 2.4, -4.5); s.add(rim)
+    const back = new THREE.DirectionalLight(0x5a7dff, 2); back.position.set(5, 2, -2.5); s.add(back)
+    // The board itself is unlit, to match the 2D one, so shadows are laid over it.
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.ShadowMaterial({ opacity: 0.42, depthWrite: false }))
+    floor.rotation.x = -Math.PI / 2; floor.position.y = 0.006; floor.receiveShadow = true
+    s.add(floor)
+    this.floor = floor
 
     // Realistic bodies when their files loaded; the code-built figures otherwise.
     const cast = (look: Appearance): Performer => (humans ? new Human(humans, look) : new BlockPerformer(look))
     this.kings = { w: cast(spec.white), b: cast(spec.black) }
-    const blob = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.4, depthWrite: false })
+    const blob = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.22, depthWrite: false })
     const shadow = () => { const m = new THREE.Mesh(new THREE.CircleGeometry(0.42, 16), blob); m.rotation.x = -Math.PI / 2; m.position.y = 0.011; s.add(m); return m }
     this.shadows = { w: shadow(), b: shadow() }
     const loser = other(spec.winner)
     this.table = new Tabletop(spec.board, loser, sign(loser) * 0.9, spec.orientation)
     s.add(this.table.group)
+    this.floor.position.set(this.table.middle.x, 0.006, this.table.middle.z)
     for (const c of SIDES) {
       this.kings[c].root.rotation.y = c === 'w' ? 0 : Math.PI
       s.add(this.kings[c].root)
@@ -128,8 +140,9 @@ export class CineScene {
       const k = this.kings[c]
       k.root.position.set(0, 0, 0); k.root.rotation.set(0, 0, 0)
       let best = { hit: 0.5, tip: new THREE.Vector3(0.8, aimY, 0) }, gap = Infinity
+      const [lo, hi] = SWING[act]?.hit ?? [0.2, 0.75]
       for (let i = 0; i <= 22; i++) {
-        const hit = 0.2 + (0.55 * i) / 22
+        const hit = lo + ((hi - lo) * i) / 22
         k.hitAt[act] = hit
         k.pose({ act, p: 1, after: 0, mix: 1, aim })
         const at = k.tip.getWorldPosition(new THREE.Vector3())
@@ -202,9 +215,6 @@ export class CineScene {
       const act = a.pose.act as Strike
       const contact = this.contacts[phase][c][act] ?? this.contacts.duel[c][act]
       if (contact) k.hitAt[act] = contact.hit
-      k.pose(a.pose)
-      if (a.sway) k.sway(...a.sway)
-      if (a.coil) k.coil(a.coil)
       let x = a.x, z = 0
       if (a.lunge > 0 && contact) {
         const foe = actors[other(c)].x, f = face(c)
@@ -215,6 +225,10 @@ export class CineScene {
       k.root.position.set(x, a.lift, z)
       k.root.rotation.set(0, c === 'w' ? 0 : Math.PI, a.lean) // all three: posing leaves the angles in another form
       k.root.scale.setScalar(this.size[c])
+      // Posed only once in place: planted feet are measured from where the king now stands.
+      k.pose(a.pose)
+      if (a.sway) k.sway(...a.sway)
+      if (a.coil) k.coil(a.coil)
       k.root.visible = true
       k.tint(0, 0)
       this.shadows[c].visible = true
@@ -664,6 +678,10 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
   root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'The final duel')
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.toneMapping = THREE.ACESFilmicToneMapping // rolls bright highlights off instead of clipping
+  renderer.toneMappingExposure = 1.15
   renderer.domElement.className = 'cine-canvas'
   root.appendChild(renderer.domElement)
   el('div', 'cine-vignette', root)

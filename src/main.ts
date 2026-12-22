@@ -6,6 +6,7 @@ import { AI_RATINGS, games, LEVEL_RUNG, NEW_RATING, provisional, rate, type Rati
 import { mountShell } from './ui/shell'
 import { Strips } from './ui/strips'
 import { GAME_NAME } from './config'
+import { wordmark } from './ui/wordmark'
 import { Chess } from 'chess.js'
 import { boardOf, Game } from './core/game'
 import type { Seat } from './core/game'
@@ -22,6 +23,7 @@ import { RECIPES } from './audio/recipes'
 import { DomPresenter } from './presenters/dom'
 import { buzz, setHaptics } from './ui/haptics'
 import { gameStats } from './core/stats'
+import { introWanted, setIntroWanted, showIntro } from './intro/launch'
 import { checkAlarm, crumble, kingsMeet } from './audio/alerts'
 import { threatTo } from './audio/threat'
 import { attention } from './ui/attention'
@@ -37,7 +39,7 @@ document.title = GAME_NAME
 mountShell() // moves the bar, board and settings form into the zest layout (ids and nodes are preserved)
 document.querySelector('.bc-frame')!.appendChild($('backdrop'))
 const strips = new Strips($('strip-top'), $('strip-bot'))
-$('title').textContent = GAME_NAME
+$('title').innerHTML = wordmark()
 
 // One shared search worker for all games; warm it so the first real move is not a cold start.
 const engine = createWorkerEngine()
@@ -94,7 +96,7 @@ const cineOpts = () => {
     board: last?.kind === 'gameover' ? last.boardAfter : plies[plies.length - 1]?.boardAfter ?? boardOf(new Chess()),
     orientation: mine,
     short: $<HTMLInputElement>('shortend').checked,
-    stats: withRating(gameStats(game!.log, game!.roster, performance.now() - startedAt)),
+    stats: withRating(gameStats(game!.log, performance.now() - startedAt)),
   }
 }
 async function playScene(kind: 'end' | 'preview', onResult?: () => void) {
@@ -209,6 +211,7 @@ function showSpeakers() {
 }
 function syncAudio() {
   const gore = $<HTMLSelectElement>('gore').value
+  document.documentElement.dataset.gore = gore
   sfx.enabled = $<HTMLInputElement>('sound').checked
   sfx.volume = Number($<HTMLInputElement>('vol').value) / 100
   sfx.pitch = gore === 'cartoon' ? 1.35 : 1 // cartoon plays higher and sillier
@@ -551,4 +554,12 @@ const qr = new URLSearchParams(location.search).get('renderer')
 if (qr === 'pixi' || qr === 'dom' || qr === 'rig') $<HTMLSelectElement>('renderer').value = qr
 for (const el of Array.from($('settings').querySelectorAll('select'))) dress(el)
 showSpeakers()
-void newGame()
+
+// The studio titles first, when wanted; the game (and its clock) starts once they are over.
+const soundOn = () => $<HTMLInputElement>('sound').checked
+$<HTMLInputElement>('intro').checked = introWanted()
+$<HTMLInputElement>('intro').addEventListener('change', (e) => setIntroWanted((e.target as HTMLInputElement).checked))
+$('introplay').addEventListener('click', () => void showIntro(soundOn()).then(() => { $<HTMLInputElement>('intro').checked = introWanted() }))
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+const opening = introWanted() && !still ? showIntro(soundOn()) : Promise.resolve()
+void opening.then(() => { $<HTMLInputElement>('intro').checked = introWanted(); return newGame() })

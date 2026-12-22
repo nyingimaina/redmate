@@ -44,8 +44,11 @@ export interface Actor {
   lift: number
   lean: number
   pose: Pose
-  /** Out on their feet: body rolling along and across the line of the fight, and knees giving (radians). */
-  sway?: [number, number, number]
+  /**
+   * Out on their feet: hips and trunk rolling along and across the line of the fight, knees giving,
+   * and how firmly the feet stay planted while it happens (1 = rooted, 0 = the pose has the legs).
+   */
+  sway?: [number, number, number, number]
   /** 0..1: twisted back, winding up for the blow. */
   coil?: number
   /** Nothing in the hand: dazed, or not yet drawn. */
@@ -186,14 +189,24 @@ function daze(x: number, time: number, strength: number, down: number, phase: nu
   const t = time / 1000 + phase
   const along = (Math.sin(t * 2.3) * 0.3 + Math.sin(t * 3.7 + 1) * 0.11) * strength
   const across = (Math.cos(t * 1.9) * 0.26 + Math.sin(t * 4.3) * 0.07) * strength
-  const a = actor(x + Math.sin(t * 1.6) * 0.14 * strength * (1 - down),
+  const a = actor(x, // the feet stay where they are
     down > 0 ? { act: 'kneel', p: 0, mix: down, limp: true } : { act: 'dazed', p: t, mix: 1, limp: true })
   // Knees soft, with a lurch every few seconds where they nearly go.
   const buckle = (1 - down) * (0.22 + 0.34 * Math.max(0, Math.sin(t * 1.55)) ** 3) * strength
-  a.sway = [along, across, buckle]
-  a.lean = along * 0.35 * (1 - down)
+  a.sway = [along, across, buckle, 1 - down] // no leaning the whole figure: the joints do the swaying
   a.empty = true
   return a
+}
+
+/**
+ * The one stretch of each swing clip that is the blow: from the top of the wind-up (`from`), with
+ * the contact somewhere in `hit`, resting at `end`. Outside it the clips swing a second time.
+ */
+export const SWING: Partial<Record<Strike, { from: number; hit: [number, number]; end: number }>> = {
+  slashA: { from: 0.35, hit: [0.5, 0.6], end: 0.62 },
+  slashB: { from: 0.3, hit: [0.42, 0.52], end: 0.6 },
+  heavy: { from: 0.2, hit: [0.23, 0.32], end: 0.45 },
+  thrust: { from: 0.12, hit: [0.2, 0.45], end: 0.6 },
 }
 
 /** Both kings at scene time `w`; `idle` is time spent waiting for the tap, during which the dazed still sway. */
@@ -222,12 +235,13 @@ export function actorsAt(d: Duel, w: number, idle = 0): Record<Color, Actor> {
     a.empty = u < 0
     // A gun comes up once and stays up: a flourish first and then taking aim reads as doing it twice.
     if (u >= 0 && finisher(plan.finisher).move === 'shoot') a.pose = { act: 'thrust', p: 1, mix: smooth(ramp(u, 0, 700)), aim: [1, 0] }
-    else if (u >= 0) a.pose = { act: 'heavy', p: 0.4 * smooth(ramp(u, 0, (d.finishAt - d.drawAt) * 0.45)), mix: ramp(u, 0, 250) * (1 - ramp(u, d.finishAt - d.drawAt - 150, d.finishAt - d.drawAt)), aim: [0.25, 1] }
+    // Anything else is simply in hand, at the ready: the only swing is the one that lands.
   } else {
     const def = finisher(plan.finisher)
     const dies = smooth(ramp(k, KILL + 700, KILL + 2300))
     const stance = b.pose
     b.pose = dies > 0 ? { act: 'die', p: dies, mix: ramp(k, KILL + 700, KILL + 1000), limp: !kneels(plan) } : stance
+    if (b.sway) b.sway[3] *= 1 - dies // the fall takes the legs back
     // Wind right back before a hand-delivered blow, then unleash.
     if (!['shoot', 'cast', 'throw', 'disarm'].includes(def.move)) a.coil = smooth(ramp(k, 100, KILL - 450)) * (1 - ramp(k, KILL - 300, KILL - 60)) * (plan.short ? 0.6 : 1)
     const thrust = () => {
@@ -244,7 +258,7 @@ export function actorsAt(d: Duel, w: number, idle = 0): Record<Color, Actor> {
     } else if (def.move === 'impale' || def.move === 'disarm' || def.move === 'thrust') thrust()
     else if (def.move === 'execute') { // raise it high, hold, drive it down
       const raised = k < KILL - 250
-      a.pose = raised ? { act: 'heavy', p: 0.55 * smooth(ramp(k, 0, 700)), mix: ramp(k, 0, 250), aim: [0.1, 1] }
+      a.pose = raised ? { act: 'heavy', p: 0, mix: smooth(ramp(k, 0, 700)), aim: [0.1, 1] }
         : { act: 'thrust', p: smooth(ramp(k, KILL - 250, KILL)), after: 0.3 * ramp(k, KILL + 900, KILL + 1500), mix: 1 - ramp(k, KILL + 1500, KILL + 1900), aim: [0.35, -1] }
       a.lunge = smooth(ramp(k, 0, KILL - 250)) * (1 - smooth(ramp(k, KILL + 900, KILL + 1600)))
     } else if (def.move === 'shoot' || def.move === 'cast') { // stand off, level it, and let it rip
@@ -256,7 +270,11 @@ export function actorsAt(d: Duel, w: number, idle = 0): Record<Color, Actor> {
       const gone = fireAt(d) - d.finishAt
       a.pose = strike('slashA', k, 150, gone, gone + 600)
     } else {
-      a.pose = strike(def.move === 'overhead' ? 'heavy' : 'slashB', k, 150, KILL, KILL + 900)
+      // One movement: the weapon goes up, hangs there, and comes down fast.
+      a.pose = {
+        act: def.move === 'overhead' ? 'heavy' : 'slashB', p: ramp(k, KILL - 260, KILL) ** 2, after: ramp(k, KILL, KILL + 450),
+        mix: smooth(ramp(k, 150, KILL - 420)) * (1 - ramp(k, KILL + 650, KILL + 950)),
+      }
       a.lunge = closeIn(k, 100, KILL, KILL + 500, KILL + 1100)
     }
   }

@@ -60,14 +60,13 @@ export function specForGame(log: readonly GameEvent[], roster: Roster, o: Opts):
   const end = log[log.length - 1]
   if (end?.kind !== 'gameover') return undefined
   const { result, reason, boardAfter } = end as GameOverEvent
-  const names = (c: Color) => roster.characters[c === 'w' ? 'w-e1' : 'b-e8']?.name ?? colour(c)
   const left = remaining(Object.values(boardAfter))
   if (result === 'draw') return { ...spec(roster, o, 'w', 'draw', 'behead', 0, reason === 'stalemate' ? 'Stalemate' : 'Draw', 'Neither king can finish it'), left }
   const winner: Color = result
   // A king who gave up is not fought, only dealt with.
   const mode: Mode = reason === 'resignation' ? 'execution' : 'duel'
   const finisher = nextFinisher()
-  const how = reason === 'resignation' ? `${names(other(winner))} yields` : reason === 'time' ? `${names(other(winner))} runs out of time` : 'Checkmate'
+  const how = reason === 'resignation' ? `${colour(other(winner))} yields` : reason === 'time' ? `${colour(other(winner))} runs out of time` : 'Checkmate'
   return { ...spec(roster, o, winner, mode, finisher, dominance(Object.values(boardAfter), winner), byId(finisher).title, how), left }
 }
 

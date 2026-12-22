@@ -583,9 +583,8 @@ export class PixiPresenter implements StyledPresenter {
     const gore = this.gore
     const ch = this.roster?.characters
     const d = describeFinisher({
-      id: cap.finisherId, attackerType: ev.piece.type, victimType: cap.piece.type,
+      id: cap.finisherId, color: ev.mover, attackerType: ev.piece.type, victimType: cap.piece.type,
       attacker: ev.attackerId ? ch?.[ev.attackerId] : undefined,
-      victim: cap.victimId ? ch?.[cap.victimId] : undefined,
       pack: this.pack,
     })
     const attacker = this.pieces.get(ev.from)
@@ -664,9 +663,8 @@ export class PixiPresenter implements StyledPresenter {
     const king = this.pieces.get(mate.square)
     if (!attacker || !king) return
     const d = describeFinisher({
-      id: mate.finisherId, attackerType: ev.piece.type, victimType: 'k',
+      id: mate.finisherId, color: ev.mover, attackerType: ev.piece.type, victimType: 'k',
       attacker: ev.attackerId ? ch?.[ev.attackerId] : undefined,
-      victim: mate.victimId ? ch?.[mate.victimId] : undefined,
       pack: this.pack,
     })
     attacker.zIndex = 6

@@ -9,9 +9,10 @@ import { TEAM } from '../rig/appearance'
 import type { Appearance } from '../rig/types'
 import { buildKingWeapon, buildWeapon } from './fighter'
 import { buildArm } from './arsenal'
+import { Robe } from './robe'
 import type { WeaponId } from './finishers'
 import type { BodyPoint, Part, Performer } from './performer'
-import type { Act, Pose } from './duel'
+import { SWING, type Act, type Pose, type Strike } from './duel'
 import type { V } from './ragdoll'
 import type { WeaponClass } from '../core/types'
 
@@ -151,12 +152,15 @@ export class Human implements Performer {
   private weaponHome!: { parent: THREE.Object3D; position: THREE.Vector3; quaternion: THREE.Quaternion; scale: THREE.Vector3 }
   private crown?: THREE.Group
   private cape?: THREE.Group
+  private robe?: Robe
   private loose: Partial<Record<Part, THREE.Group>> = {}
   private gone: Partial<Record<Part, boolean>> = {}
   private armGrip = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3(1, 1, 1) }
   private aim?: [number, number]
   private ownStretch = new THREE.Vector3(1, 1, 1)
   hitAt: Partial<Record<Act, number>> = {}
+  /** Each ankle and foot as they stand at rest, floored: what stays put while the body sways. */
+  private stance: { at: THREE.Vector3; turn: THREE.Quaternion }[] = []
 
   constructor(kit: Kit, private look: Appearance, private king = true, private firearm = false) {
     const { model, maps } = kit.bodies[look.gender]
@@ -173,6 +177,8 @@ export class Human implements Performer {
         const part = PARTS.find((p) => n.includes(p === 'equipment' ? 'equip' : p))
         const mat = new THREE.MeshLambertMaterial({ map: part ? maps[part] : maps.body, name: old.name })
         if (n.includes('opacity')) mat.visible = false // hair/lash cards: their alpha texture isn't shipped
+        // A king goes bareheaded under his crown, without a soldier's harness.
+        if (king && (part === 'helmet' || part === 'equipment' || part === 'knife')) mat.visible = false
         if (part !== 'head' && part !== 'knife') {
           if (king) carved(mat, look.side)
           else mat.color.copy(tint)
@@ -223,6 +229,10 @@ export class Human implements Performer {
     this.pelvis = { src: sp, dst: dp, srcRest: wpos(sp), dstRest: wpos(dp), ratio: wpos(dp).y / wpos(sp).y }
 
     this.dress(d, look, team)
+    this.set([['Idle_Loop', 0, 1]])
+    const toes = Math.min(wpos(d('L Toe0')!).y, wpos(d('R Toe0')!).y)
+    this.stance = ['L Foot', 'R Foot'].map((n) => ({ at: wpos(d(n)!).add(new THREE.Vector3(0, 0.02 - toes, 0)), turn: wquat(d(n)!) }))
+    this.root.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true })
   }
 
   /** The king's weapon, a team armband, a tall crown and a cape. */
@@ -266,18 +276,35 @@ export class Human implements Performer {
     this.crown = crown
     if (!this.king) return
 
-    const cloth = new THREE.PlaneGeometry(0.62, 0.98, 6, 8)
+    const white = look.side === 'w'
+    this.robe = new Robe(white ? 0xe9dcbc : 0x6d0a18, 0xd9a93c)
+    this.root.add(this.robe.group)
+    // Ermine over the shoulders: white fur with black tails.
+    const fur = new THREE.Group()
+    const pelt = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.068, 10, 26), new THREE.MeshLambertMaterial({ color: 0xf4f0e6 }))
+    pelt.rotation.x = Math.PI / 2; pelt.scale.set(0.95, 1.3, 1)
+    fur.add(pelt)
+    const tail = new THREE.ConeGeometry(0.012, 0.045, 5)
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2, m = new THREE.Mesh(tail, new THREE.MeshLambertMaterial({ color: 0x151214 }))
+      m.position.set(Math.cos(a) * 0.2, 0.035 - (i % 2) * 0.045, Math.sin(a) * 0.26); m.rotation.x = Math.PI
+      fur.add(m)
+    }
+    fur.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true })
+    attach(fur, d('Spine2')!, new THREE.Quaternion(), new THREE.Vector3(-0.015, 0.16, 0))
+
+    const cloth = new THREE.PlaneGeometry(0.66, 1.3, 8, 12)
     const at = cloth.getAttribute('position') as THREE.BufferAttribute
     for (let i = 0; i < at.count; i++) { // flare toward the hem and fold the cloth
-      const x = at.getX(i), down = 0.49 - at.getY(i)
-      at.setXYZ(i, x * (0.75 + down * 0.6), at.getY(i), Math.sin(x * 22) * 0.025 * down - down * 0.16)
+      const x = at.getX(i), down = 0.65 - at.getY(i)
+      at.setXYZ(i, x * (0.72 + down * 0.55), at.getY(i), Math.sin(x * 22) * 0.028 * down - down * 0.2)
     }
     cloth.computeVertexNormals()
-    const cape = new THREE.Mesh(cloth, new THREE.MeshLambertMaterial({ color: look.side === 'w' ? 0xf6efe0 : 0x8a0614, side: THREE.DoubleSide }))
+    const cape = new THREE.Mesh(cloth, new THREE.MeshLambertMaterial({ color: look.side === 'w' ? 0x8c1020 : 0x24101c, side: THREE.DoubleSide }))
     cape.rotation.y = Math.PI / 2 // across the shoulders, seen from the side
     const hang = new THREE.Group()
     hang.add(cape)
-    cape.position.y = -0.47
+    cape.position.y = -0.63
     this.cape = hang
     attach(hang, d('Spine2')!, new THREE.Quaternion(), new THREE.Vector3(-0.17, 0.17, 0))
   }
@@ -316,6 +343,15 @@ export class Human implements Performer {
     if (this.cape) this.cape.quaternion.copy(wquat(this.cape.parent!).invert())
     this.root.parent = parent; this.root.position.copy(pos); this.root.quaternion.copy(quat)
     this.root.updateMatrixWorld(true)
+    this.drape()
+  }
+
+  private drape() {
+    if (!this.robe) return
+    this.root.updateMatrixWorld(true)
+    const at = (n: string) => this.root.worldToLocal(wpos(this.bone(n)!))
+    const pair = (n: string): [THREE.Vector3, THREE.Vector3] => [at(`L ${n}`), at(`R ${n}`)]
+    this.robe.drape({ neck: at('Neck'), chest: at('Spine2'), waist: at('Spine'), hips: pair('Thigh'), knees: pair('Calf'), ankles: pair('Foot'), shoulders: pair('UpperArm') }, this.look.scale)
   }
 
   pose(pose: Pose) {
@@ -325,8 +361,9 @@ export class Human implements Performer {
     else if (pose.act === 'kneel') at = 0.4 // one frame: down on a knee, hands still
     else if (pose.after === undefined) at = pose.p * d
     else {
-      const hit = this.hitAt[pose.act] ?? 0.5
-      at = (pose.after > 0 ? hit + (1 - hit) * pose.after : hit * pose.p) * d
+      const swing = SWING[pose.act as Strike]
+      const hit = this.hitAt[pose.act] ?? 0.5, from = swing?.from ?? 0, end = swing?.end ?? 1
+      at = (pose.after > 0 ? hit + (end - hit) * pose.after : from + (hit - from) * pose.p) * d
     }
     const w = Math.max(0, Math.min(1, pose.mix))
     const rest = pose.limp ? 'Idle_Loop' : 'Sword_Idle'
@@ -371,6 +408,7 @@ export class Human implements Performer {
     this.weapon = next.group
     this.weapon.visible = true
     this.weaponHome.parent.add(this.weapon)
+    this.weapon.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true })
     this.weapon.add(this.tip)
     this.tip.position.x = next.reach
   }
@@ -385,24 +423,30 @@ export class Human implements Performer {
     bone.updateWorldMatrix(false, true)
   }
 
-  sway(along: number, across: number, buckle: number) {
+  sway(along: number, across: number, buckle: number, plant: number) {
     this.root.updateMatrixWorld(true)
     const f = Math.sign(this.forward())
-    const foot = () => Math.min(wpos(this.bone('L Foot')!).y, wpos(this.bone('R Foot')!).y)
-    const stood = foot()
-    // Knees go forward and the shins stay back; one knee gives more than the other.
-    for (const [side, share] of [['L', 1], ['R', 0.65]] as const) {
-      const a = buckle * share
-      this.turn(`${side} Thigh`, 0, 0, f * a)
-      this.turn(`${side} Calf`, 0, 0, -f * a * 2)
-      this.turn(`${side} Foot`, 0, 0, f * a)
-    }
-    // Bent legs are shorter: lower the hips so the feet stay on the floor.
+    const facing = wquat(this.root)
+    // Where the ankles must end up: rooted where they stand, or wherever the pose has them.
+    const legs = (['L', 'R'] as const).map((s, i) => {
+      const foot = this.bone(`${s} Foot`)!, planted = this.stance[i]!
+      return {
+        s,
+        to: wpos(foot).lerp(this.root.localToWorld(planted.at.clone()), plant),
+        flat: wquat(foot).slerp(facing.clone().multiply(planted.turn), plant),
+      }
+    })
+    // The hips go first: over one foot and then the other, sagging, one side dropping.
     const hips = this.pelvis.dst
-    hips.position.copy(hips.parent!.worldToLocal(wpos(hips).setY(wpos(hips).y - (foot() - stood))))
+    const at = wpos(hips)
+    at.x += along * 0.2 * plant
+    at.z += across * 0.2 * plant
+    at.y -= (0.035 + buckle * 0.24 + Math.abs(along) * 0.05) * plant
+    hips.position.copy(hips.parent!.worldToLocal(at))
     hips.updateWorldMatrix(false, true)
-    // Body rolls, the head lags behind and drops.
-    this.turn('Spine', across * 0.8, 0, -along * 0.8 - f * buckle * 0.25)
+    this.turn('Pelvis', across * 0.45 * plant, along * 0.3 * plant, -along * 0.25 * plant)
+    // Trunk and head follow late and loose, like something hung on strings.
+    this.turn('Spine', across * 0.7, 0, -along * 0.7 - f * buckle * 0.25)
     this.turn('Spine2', across * 0.6, 0, -along * 0.5)
     this.turn('Neck', across * 0.9, 0, -along * 0.7 - f * 0.25)
     this.turn('Head', across * 1.3, 0, -along * 0.9 - f * 0.45)
@@ -411,6 +455,35 @@ export class Human implements Performer {
       this.turn(`${side} UpperArm`, -across * 1.1 + out * f * 0.1, 0, along * 1.4 + f * buckle * 0.5)
       this.turn(`${side} Forearm`, -across * 0.5, 0, along * 0.6 + f * 0.2)
     }
+    // Last, the legs: on this skeleton they hang off the spine, so they are solved after it has moved.
+    for (const l of legs) {
+      const thigh = this.bone(`${l.s} Thigh`)!, calf = this.bone(`${l.s} Calf`)!, foot = this.bone(`${l.s} Foot`)!
+      const hip = wpos(thigh), knee = wpos(calf), ankle = wpos(foot)
+      const upper = knee.distanceTo(hip), lower = ankle.distanceTo(knee)
+      const reach = l.to.clone().sub(hip)
+      const d = Math.max(Math.abs(upper - lower) + 1e-3, Math.min(upper + lower - 1e-3, reach.length()))
+      const dir = reach.normalize()
+      const bend = new THREE.Vector3(f, 0, (l.s === 'L' ? -f : f) * 0.12) // knees break forwards, a little apart
+      bend.addScaledVector(dir, -bend.dot(dir)).normalize()
+      const cos = Math.max(-1, Math.min(1, (upper * upper + d * d - lower * lower) / (2 * upper * d)))
+      const want = hip.clone().addScaledVector(dir, upper * cos).addScaledVector(bend, upper * Math.sqrt(1 - cos * cos))
+      // With the pose in charge of the legs there is nothing to solve.
+      if (plant > 0) {
+        this.point_(thigh, calf, want.sub(hip))
+        this.point_(calf, foot, l.to.clone().sub(wpos(calf)))
+        foot.quaternion.copy(wquat(foot.parent!).invert().multiply(l.flat))
+        foot.updateWorldMatrix(false, true)
+      }
+    }
+    this.drape()
+  }
+
+  /** Swing `bone` so that `child` lies along `dir`. */
+  private point_(bone: THREE.Object3D, child: THREE.Object3D, dir: THREE.Vector3) {
+    const have = wpos(child).sub(wpos(bone)).normalize()
+    const q = new THREE.Quaternion().setFromUnitVectors(have, dir.clone().normalize()).multiply(wquat(bone))
+    bone.quaternion.copy(wquat(bone.parent!).invert().multiply(q))
+    bone.updateWorldMatrix(false, true)
   }
 
   coil(amount: number) {
@@ -421,6 +494,7 @@ export class Human implements Performer {
     this.turn('R UpperArm', 0, -f * 0.5 * amount, -f * 0.7 * amount)
     this.turn('L UpperArm', 0, 0, f * 0.6 * amount)
     this.turn('Head', 0, f * 0.55 * amount, 0) // eyes stay on the target
+    this.drape()
   }
 
   joints(): V[] {
@@ -464,7 +538,7 @@ export class Human implements Performer {
       aim(`${s} Calf`, `${s} Foot`, to_(i + 7, i + 8))
     }
     if (this.cape) this.cape.quaternion.copy(wquat(this.cape.parent!).invert())
-    this.root.updateMatrixWorld(true)
+    this.drape()
   }
 
   /** +1 if facing +X, -1 if turned round. */
@@ -477,7 +551,7 @@ export class Human implements Performer {
       // The weapon hangs off a hand bone, but it is not part of the body.
       const armoury = new Set<THREE.Object3D>()
       for (const g of [this.own, ...this.arsenal.values()]) g.group.traverse((o) => armoury.add(o))
-      this.body.traverse((o) => {
+      for (const worn of [this.body, this.robe?.group]) worn?.traverse((o) => {
         if (!(o instanceof THREE.Mesh) || armoury.has(o)) return
         for (const mat of [o.material].flat() as THREE.MeshLambertMaterial[]) found.push({ mat, base: mat.color.clone(), glow: mat.emissive.clone() })
       })

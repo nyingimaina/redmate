@@ -1,6 +1,6 @@
 // Presenter #0: DOM + Web Animations. Unicode pieces, CSS/WAAPI effects, zero assets.
 // It implements the Presenter contract only: it never decides rules, it just shows events.
-import { describeFinisher } from '../core/finishers'
+import { describeFinisher, pieceName } from '../core/finishers'
 import type {
   BoardState, Color, GameEvent, LegalMove, PieceRef, PieceType, PlyEvent, Presenter, Roster, Square,
 } from '../core/types'
@@ -244,7 +244,7 @@ export class DomPresenter implements StyledPresenter {
     el.dataset.p = p.type // styles may dress each rank differently
     el.dataset.sq = sq
     const ch = p.id ? this.roster?.characters[p.id] : undefined
-    if (ch) el.title = `${ch.name} · ${ch.cultureName} · ${this.pack === 'scifi' ? ch.weapon.scifi : ch.weapon.real}`
+    if (ch) el.title = `${p.color === 'w' ? 'White' : 'Black'} ${pieceName(p.type).toLowerCase()} · ${this.pack === 'scifi' ? ch.weapon.scifi : ch.weapon.real}`
     this.place(el, sq)
     return el
   }
@@ -465,9 +465,8 @@ export class DomPresenter implements StyledPresenter {
     const gore = this.gore
     const ch = this.roster?.characters
     const d = describeFinisher({
-      id: cap.finisherId, attackerType: ev.piece.type, victimType: cap.piece.type,
+      id: cap.finisherId, color: ev.mover, attackerType: ev.piece.type, victimType: cap.piece.type,
       attacker: ev.attackerId ? ch?.[ev.attackerId] : undefined,
-      victim: cap.victimId ? ch?.[cap.victimId] : undefined,
       pack: this.pack,
     })
     const attacker = this.pieces.get(ev.from)
@@ -518,9 +517,8 @@ export class DomPresenter implements StyledPresenter {
     const king = this.pieces.get(mate.square)
     if (!attacker || !king) return
     const d = describeFinisher({
-      id: mate.finisherId, attackerType: ev.piece.type, victimType: 'k',
+      id: mate.finisherId, color: ev.mover, attackerType: ev.piece.type, victimType: 'k',
       attacker: ev.attackerId ? ch?.[ev.attackerId] : undefined,
-      victim: mate.victimId ? ch?.[mate.victimId] : undefined,
       pack: this.pack,
     })
     attacker.style.zIndex = '6'
