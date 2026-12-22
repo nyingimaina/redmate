@@ -22,6 +22,8 @@
 
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
+        <item name="android:background">@drawable/bc_splash</item>
+        <item name="windowSplashScreenBackground">#2B1D4F</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/bc_icon_fg</item>
     </style>
 </resources>
