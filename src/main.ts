@@ -17,6 +17,10 @@ import { RECIPES } from './audio/recipes'
 import { DomPresenter } from './presenters/dom'
 import { buzz, setHaptics } from './ui/haptics'
 import { gameStats } from './core/stats'
+import { crumble } from './audio/alerts'
+import { attention } from './ui/attention'
+import { Tempo } from './transport/tempo'
+import { afterGame, atStep, LADDER, START_STEP, type Form } from './transport/difficulty'
 import { curtainSound, raiseCurtain } from './ui/curtain'
 import { ChessClock, CONTROLS, formatClock, parseControl } from './core/clock'
 import { tick, tickGap } from './audio/tick'
@@ -32,6 +36,15 @@ $('title').textContent = GAME_NAME
 // One shared search worker for all games; warm it so the first real move is not a cold start.
 const engine = createWorkerEngine()
 void engine('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 1)
+
+// How fast this player moves (the AI keeps their rhythm) and how they have been doing against it.
+const tempo = new Tempo()
+const FORM_KEY = 'bc:form'
+const loadForm = (): Form => {
+  const f = JSON.parse(localStorage.getItem(FORM_KEY) ?? 'null') as Form | null
+  return f && Number.isInteger(f.step) ? f : { step: START_STEP, streak: 0 }
+}
+let rated = false // this game counts toward the adaptive level
 
 // ---- 3D end scene: lazy-loaded, plays when a game ends and before the cheers ----
 const loadCine = () => import('./cine/finale')
@@ -93,11 +106,33 @@ syncAudio()
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => { sfx.unlock(); music.unlock() }, { once: true, capture: true })
 for (const id of ['sound', 'vol', 'gore', 'music', 'mvol']) $(id).addEventListener('input', syncAudio)
 
+const alerts = attention(sfx, GAME_NAME, () => $<HTMLInputElement>('alerts').checked && $<HTMLInputElement>('sound').checked)
+
 function applySettings(p: StyledPresenter) {
+  p.tempo = Number($<HTMLSelectElement>('tempo').value)
+  // Time the player's own thinking, discounting any stretch spent on another tab or app.
+  const pick = p.pickMove.bind(p)
+  p.pickMove = async (legal, turn, fen) => {
+    const since = performance.now()
+    let away = document.hidden
+    const left = () => { away ||= document.hidden }
+    document.addEventListener('visibilitychange', left)
+    try {
+      const move = await pick(legal, turn, fen)
+      alerts.calm()
+      if (Number(fen.split(' ')[5]) > 2) tempo.add(performance.now() - since, away)
+      return move
+    } finally {
+      document.removeEventListener('visibilitychange', left)
+    }
+  }
   p.gore = $<HTMLSelectElement>('gore').value as GoreLevel
   p.pack = $<HTMLSelectElement>('pack').value as WeaponPack
   p.alwaysSkip = $<HTMLInputElement>('skipall').checked
-  p.onPly = (ev) => { if (ev.mate) buzz('mate'); addMove(ev.san, !!ev.captured); strips.ply(ev); music.update(moodOf(ev)) } // soundtrack follows who is winning + how close the end is
+  p.onPly = (ev) => {
+    if ($<HTMLSelectElement>('mode').value !== 'hot' && ev.mover !== mine && !ev.mate) alerts.call()
+    if (ev.mate) buzz('mate'); addMove(ev.san, !!ev.captured); strips.ply(ev); music.update(moodOf(ev)) // soundtrack follows who is winning + how close the end is
+  }
   p.onCue = (id) => {
     if (id === 'stop') sfx.stop()
     else if (id.startsWith('gameover:')) {
@@ -105,12 +140,18 @@ function applySettings(p: StyledPresenter) {
       const [, res, wn, bn] = id.split(':') as [string, 'w' | 'b' | 'draw', string, string]
       const w = Number(wn) || 0, b = Number(bn) || 0
       strips.over(res)
+      alerts.calm()
+      if (rated) {
+        rated = false
+        localStorage.setItem(FORM_KEY, JSON.stringify(afterGame(loadForm(), res === 'draw' ? 0.5 : res === mine ? 1 : 0)))
+      }
       const end = () => music.end(res, res === 'w' ? { winners: w, losers: b } : res === 'b' ? { winners: b, losers: w } : { winners: w, losers: b })
       // The 3D scene (if on) goes first; the crowd and fanfare land when the viewer comes back to the board.
       $<HTMLButtonElement>('resign').disabled = true
       if ($<HTMLInputElement>('cine').checked && !$<HTMLInputElement>('skipall').checked) void playScene('end').catch((e) => console.error(e)).finally(end)
       else end()
     }
+    else if (id === 'crumble') { sfx.run(crumble); buzz('blunt') }
     else {
       sfx.play(id)
       if (id.startsWith('atk:')) { music.duck(1500); buzz(/smash|cleave/.test(id) ? 'blunt' : /shoot|pin|smite/.test(id) ? 'arrow' : 'blade') }
@@ -197,9 +238,15 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
   $<HTMLButtonElement>('resign').disabled = false
   disarmResign()
   net('')
+  alerts.calm()
 
   const mode = $<HTMLSelectElement>('mode').value
-  const depth = Number($<HTMLSelectElement>('depth').value)
+  const level = $<HTMLSelectElement>('depth').value
+  const depth = Number(level) || 2
+  const adaptive = level === 'adaptive'
+  const rung = loadForm().step
+  const aiName = adaptive ? `AI \u00b7 Adaptive ${rung + 1}/${LADDER.length}` : `AI \u00b7 ${['Easy', 'Normal', 'Hard'][depth - 1] ?? 'Normal'}`
+  rated = false
   let seats: Record<Color, Seat> = { w: 'local', b: 'local' }
   let transport: Transport | undefined
   let seed = (Math.random() * 2 ** 32) >>> 0
@@ -219,7 +266,8 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
   } else if (mode !== 'hot') {
     const human: Color = mode === 'ai-b' ? 'b' : 'w'
     seats = { w: human === 'w' ? 'local' : 'remote', b: human === 'b' ? 'local' : 'remote' }
-    transport = new AITransport(depth, 0, engine, humanPace(Math.random, (fen) => clock?.remaining(fen.split(' ')[1] as Color)))
+    transport = new AITransport(depth, 0, adaptive ? atStep(engine, rung) : engine, humanPace(Math.random, (fen) => clock?.remaining(fen.split(' ')[1] as Color), () => tempo.typical()))
+    rated = adaptive
     orientation = human
   }
 
@@ -227,7 +275,7 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
   mine = orientation
   const names: Record<Color, string> = mode === 'hot' ? { w: 'White', b: 'Black' }
     : mode === 'peer' ? (orientation === 'w' ? { w: 'You', b: 'Friend' } : { w: 'Friend', b: 'You' })
-    : orientation === 'w' ? { w: 'You', b: `AI · ${['Easy', 'Normal', 'Hard'][depth - 1] ?? 'Normal'}` } : { w: `AI · ${['Easy', 'Normal', 'Hard'][depth - 1] ?? 'Normal'}`, b: 'You' }
+    : orientation === 'w' ? { w: 'You', b: aiName } : { w: aiName, b: 'You' }
   strips.reset(orientation, names)
   music.start() // fresh, quiet, undecided opening; it builds with the game
   const control = parseControl(tc)
@@ -313,6 +361,26 @@ $<HTMLInputElement>('skipall').addEventListener('change', (e) => {
   if (presenter) presenter.alwaysSkip = (e.target as HTMLInputElement).checked
 })
 $<HTMLSelectElement>('renderer').addEventListener('change', () => void newGame())
+
+// Choices that should still be there next time.
+for (const [id, key] of [['tempo', 'bc:tempo'], ['depth', 'bc:level']] as const) {
+  const el = $<HTMLSelectElement>(id)
+  const kept = localStorage.getItem(key)
+  if (kept && Array.from(el.options).some((o) => o.value === kept)) el.value = kept
+  el.addEventListener('change', () => {
+    localStorage.setItem(key, el.value)
+    if (id === 'depth') void newGame()
+    else if (presenter) presenter.tempo = Number(el.value)
+  })
+}
+$<HTMLInputElement>('alerts').checked = localStorage.getItem('bc:alerts') !== 'off'
+$<HTMLInputElement>('alerts').addEventListener('change', (e) => {
+  const on = (e.target as HTMLInputElement).checked
+  localStorage.setItem('bc:alerts', on ? 'on' : 'off')
+  if (!on) alerts.calm()
+})
+// A tab that goes into the background mid-animation must not hold up the game.
+document.addEventListener('visibilitychange', () => { if (document.hidden) presenter?.skip() })
 
 // ?renderer=pixi preselects the renderer (handy for sharing a link or testing).
 const qr = new URLSearchParams(location.search).get('renderer')

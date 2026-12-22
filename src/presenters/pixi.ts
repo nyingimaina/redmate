@@ -1,13 +1,13 @@
 // Presenter #1: Pixi (WebGL) 2D. Same Presenter contract as the DOM renderer; the core knows
 // nothing about it. Visual identity: round tokens with a culture-coloured ring, particle
 // physics for gore, and persistent blood stains that fade to a faint mark.
-import { Application, Container, Graphics, Rectangle, Text } from 'pixi.js'
+import { Application, Container, Graphics, Rectangle, Sprite, Text } from 'pixi.js'
 import { describeFinisher } from '../core/finishers'
 import type {
   BoardState, Color, GameEvent, LegalMove, PieceRef, PieceType, PlyEvent, Roster, Square,
 } from '../core/types'
 import type { GoreLevel, StyledPresenter, WeaponPack } from './types'
-import { captureCues, CueRunner, moveCues, planCapture, planFinale } from './choreo'
+import { captureCues, CRACK, CueRunner, moveCues, planCapture, planFinale, shards } from './choreo'
 import { appearanceOf } from '../rig/appearance'
 import { attackClip, deathClip, REACTION_CLIPS } from '../rig/clips'
 import type { PixiActor, PixiActorProvider } from '../rig/pixi/paperdoll'
@@ -110,6 +110,7 @@ export class PixiPresenter implements StyledPresenter {
   gore: GoreLevel = 'full'
   pack: WeaponPack = 'real'
   alwaysSkip = false
+  tempo = 1.5
   orientation: Color = 'w'
   onPly?: (ev: PlyEvent) => void
   onCue?: (id: string) => void
@@ -495,11 +496,12 @@ export class PixiPresenter implements StyledPresenter {
       return
     }
     this.onPly?.(ev)
-    this.playing = !this.alwaysSkip
+    const still = this.alwaysSkip || document.hidden // nobody is watching: don't stall the game
+    this.playing = !still
     this.skipFlag = false
     this.info(undefined)
     try {
-      if (!this.alwaysSkip) {
+      if (!still) {
         if (ev.captured) await this.playCapture(ev)
         else await this.playMove(ev)
         if (ev.mate && !this.skipFlag) await this.playMate(ev)
@@ -565,7 +567,7 @@ export class PixiPresenter implements StyledPresenter {
     attacker.zIndex = 6
     victim.zIndex = 4
 
-    const plan = planCapture({ gore, victimScreenRow: this.cell(cap.square).row })
+    const plan = planCapture({ gore, victimScreenRow: this.cell(cap.square).row, carved: !this.provider, tempo: this.tempo })
     const atkChar = ev.attackerId ? ch?.[ev.attackerId] : undefined
 
     // 1. Lunge. A character faces its victim and the victim faces back.
@@ -574,8 +576,19 @@ export class PixiPresenter implements StyledPresenter {
     await this.slide(attacker, cap.square, plan.lungeMs, lunge)
     if (this.skipFlag) return
 
+    // A breaking piece needs to be seen: strike, step back while it falls apart, then take the square.
+    const onto = { x: attacker.bx, y: attacker.by }
+    if (plan.crumble) {
+      const from = this.center(ev.from), len = Math.hypot(onto.x - from.x, onto.y - from.y) || 1
+      attacker.bx += ((from.x - onto.x) / len) * S * 0.7
+      attacker.by += ((from.y - onto.y) / len) * S * 0.7
+      const to = { x: attacker.bx, y: attacker.by }
+      void this.tween(140, (p) => attacker.position.set(onto.x + (to.x - onto.x) * p, onto.y + (to.y - onto.y) * p))
+    }
+
     await this.impact(attacker, victim, cap.square, d, plan, atkChar?.weapon.class)
     if (this.skipFlag) return
+    if (plan.crumble && cap.square === ev.to) await this.slide(attacker, ev.to, 180)
 
     // 3. En passant: the attacker lands on a different square than the victim's.
     if (cap.square !== ev.to) {
@@ -600,7 +613,7 @@ export class PixiPresenter implements StyledPresenter {
         if (attacker.actor) attacker.actor.play(aClip, p)
         else this.applyPose(attacker, atk, p)
       }),
-      this.tween(plan.deathMs, (p) => {
+      plan.crumble ? this.crumble(victim, plan.deathMs, plan.deathDelayMs) : this.tween(plan.deathMs, (p) => {
         if (victim.actor) {
           if (p > 0.15) victim.actor.expression(p > 0.6 ? 'dead' : 'shock')
           victim.actor.play(dClip, p)
@@ -610,9 +623,9 @@ export class PixiPresenter implements StyledPresenter {
     ]
     if (plan.shake) jobs.push(this.shake())
     if (plan.flash) this.flash(plan.flash.color, plan.flash.alpha)
-    if (plan.particles !== 'none') this.burst(c.x, c.y, gore)
+    if (plan.particles !== 'none') this.burst(c.x, c.y, plan.particles === 'blood' ? 'full' : plan.particles === 'dust' ? 'off' : 'cartoon')
     if (plan.stain) this.stain(sq)
-    jobs.push(this.banner(d.title, d.line, gore, plan.bannerOnTop ? 135 : W - 135))
+    jobs.push(this.banner(d.title, d.line, gore, plan.bannerOnTop ? 135 : W - 135, plan.bannerMs))
     await Promise.all(jobs)
   }
 
@@ -637,13 +650,13 @@ export class PixiPresenter implements StyledPresenter {
     if (king.actor) { king.busy = true; king.actor.expression('shock') }
     await this.tween(this.gore === 'off' ? 120 : 380, () => {}) // a beat: the king realises
     if (this.skipFlag) return
-    const plan = planCapture({ gore: this.gore, victimScreenRow: this.cell(mate.square).row })
+    const plan = planCapture({ gore: this.gore, victimScreenRow: this.cell(mate.square).row, carved: !this.provider, tempo: this.tempo })
     const weapon = ev.attackerId ? ch?.[ev.attackerId]?.weapon.class : undefined
     await this.impact(attacker, king, mate.square, d, plan, weapon)
   }
 
   // ================= effects =================
-  private async banner(title: string, line: string, gore: GoreLevel, y: number) {
+  private async banner(title: string, line: string, gore: GoreLevel, y: number, ms = gore === 'off' ? 450 : 1300) {
     const small = gore === 'off'
     const palette = gore === 'cartoon'
       ? { fill: 0x6c8cff, stroke: 0xffffff, glow: 0x9aabcc, sub: 0xee4266 }
@@ -672,12 +685,45 @@ export class PixiPresenter implements StyledPresenter {
     box.position.set(W / 2, y)
     box.alpha = 0
     this.fxLayer.addChild(box)
-    await this.tween(small ? 450 : 1300, (p) => {
+    await this.tween(ms, (p) => {
       let s: number, a: number
       if (p < 0.12) { const u = p / 0.12; s = 2.2 - 1.2 * easeOut(u); a = u }
       else if (p < 0.85) { s = 1 + 0.04 * ((p - 0.12) / 0.73); a = 1 }
       else { const u = (p - 0.85) / 0.15; s = 1.04 + 0.06 * u; a = 1 - u }
       box.scale.set(s); box.alpha = a
+    }, { ease: (p) => p })
+  }
+
+  /** Snapshot the victim, cut the picture into jagged pieces, crack it, then let them fall. */
+  private async crumble(victim: PieceView, ms: number, delay: number) {
+    await this.tween(delay, () => {})
+    if (this.skipFlag) return
+    const box = victim.getLocalBounds()
+    const texture = this.app.renderer.generateTexture({ target: victim, resolution: 2 })
+    const bits = shards().map((s) => {
+      const points = s.points.map(([x, y]) => ({ x: box.x + x * box.width, y: box.y + y * box.height }))
+      const cx = points.reduce((n, p) => n + p.x, 0) / points.length, cy = points.reduce((n, p) => n + p.y, 0) / points.length
+      const bit = new Container()
+      const picture = new Sprite(texture)
+      picture.position.set(box.x - cx, box.y - cy)
+      picture.width = box.width
+      picture.height = box.height
+      const cut = new Graphics().poly(points.map((p) => ({ x: p.x - cx, y: p.y - cy }))).fill(0xffffff)
+      picture.mask = cut
+      bit.addChild(picture, cut)
+      bit.position.set(victim.x + cx, victim.y + cy)
+      this.fxLayer.addChild(bit)
+      return { bit, s, x: bit.x, y: bit.y, ox: cx - box.x - box.width / 2, oy: cy - box.y - box.height / 2 }
+    })
+    victim.visible = false
+    await this.tween(ms, (p) => {
+      const open = Math.min(1, p / (CRACK * 0.5)) * 0.09
+      for (const b of bits) {
+        const fall = easeIn(Math.max(0, Math.min(1, (p - CRACK - b.s.late) / (0.85 - CRACK - b.s.late))))
+        b.bit.position.set(b.x + b.ox * open + b.s.dx * S * fall, b.y + b.oy * open + b.s.dy * S * fall)
+        b.bit.rotation = b.s.spin * fall
+        b.bit.alpha = p < 0.85 ? 1 : (1 - p) / 0.15
+      }
     }, { ease: (p) => p })
   }
 

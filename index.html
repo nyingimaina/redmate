@@ -32,7 +32,7 @@
           </select>
         </label>
         <label>AI
-          <select id="depth"><option value="1">Easy</option><option value="2" selected>Normal</option><option value="3">Hard (slow)</option></select>
+          <select id="depth"><option value="1">Easy</option><option value="2" selected>Normal</option><option value="3">Hard (slow)</option><option value="adaptive">Adaptive (follows your results)</option></select>
         </label>
         <label title="Time each side gets. Online rooms use the choice of whoever opened them.">Clock <select id="clock"></select></label>
         <span id="net"></span>
@@ -48,6 +48,9 @@
         <label>Weapons
           <select id="pack"><option value="real">Historical</option><option value="scifi">Sci-fi</option></select>
         </label>
+        <label>Capture speed
+          <select id="tempo"><option value="1">Quick</option><option value="1.5" selected>Normal</option><option value="2.2">Dramatic</option></select>
+        </label>
         <label class="chk"><input type="checkbox" id="skipall" /> Always skip animations</label>
         <label class="chk"><input type="checkbox" id="cine" checked /> 3D duel of the kings at the end</label>
         <button id="cinepreview" type="button">Preview the duel</button>
@@ -56,6 +59,7 @@
         <h2>Sound</h2>
         <label class="chk" title="Sound effects"><input type="checkbox" id="sound" checked /> Sound effects <input type="range" id="vol" min="0" max="100" value="70" aria-label="Volume" /></label>
         <label class="chk" title="Adaptive soundtrack: builds as the game nears checkmate"><input type="checkbox" id="music" checked /> Music <input type="range" id="mvol" min="0" max="100" value="45" aria-label="Music volume" /></label>
+        <label class="chk" title="A sound, a flashing tab and a reminder when the other side has moved"><input type="checkbox" id="alerts" checked /> Call me when it is my turn</label>
         <label class="chk" title="Phone only"><input type="checkbox" id="haptics" checked /> Vibration (phones)</label>
       </section>
     </div>

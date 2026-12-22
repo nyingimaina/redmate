@@ -7,7 +7,7 @@ import type {
 
 import type { GoreLevel, StyledPresenter, WeaponPack } from './types'
 import { choosePromotion } from './promotion'
-import { captureCues, CueRunner, moveCues, planCapture, planFinale } from './choreo'
+import { captureCues, CRACK, CueRunner, moveCues, planCapture, planFinale, shards } from './choreo'
 export type { GoreLevel } from './types'
 
 const GLYPH: Record<PieceType, string> = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
@@ -64,6 +64,7 @@ export class DomPresenter implements StyledPresenter {
   pack: WeaponPack = 'real'
   /** Skip every animation: the "always skip" accessibility/fatigue setting. */
   alwaysSkip = false
+  tempo = 1.5
   orientation: Color = 'w'
   onPly?: (ev: PlyEvent) => void
 
@@ -325,10 +326,11 @@ export class DomPresenter implements StyledPresenter {
       return
     }
     this.onPly?.(ev)
-    this.playing = !this.alwaysSkip
+    const still = this.alwaysSkip || document.hidden // nobody is watching: don't stall the game
+    this.playing = !still
     this.beginSkip()
     try {
-      if (!this.alwaysSkip) {
+      if (!still) {
         if (ev.captured) await this.playCapture(ev)
         else await this.playMove(ev)
         if (ev.mate && !this.skipFlag) await this.playMate(ev)
@@ -402,13 +404,17 @@ export class DomPresenter implements StyledPresenter {
     attacker.style.zIndex = '6'
     victim.style.zIndex = '4'
 
-    const plan0 = planCapture({ gore, victimScreenRow: Math.floor(sqPos(cap.square, this.orientation === 'b').top / 12.5) })
+    const plan0 = planCapture({ gore, victimScreenRow: Math.floor(sqPos(cap.square, this.orientation === 'b').top / 12.5), carved: true, tempo: this.tempo })
     // 1. Lunge at the victim.
-    await this.slide(attacker, cap.square, gore === 'off' ? 160 : 300, 'cubic-bezier(.6,0,.9,.4)')
+    await this.slide(attacker, cap.square, plan0.lungeMs, 'cubic-bezier(.6,0,.9,.4)')
     if (this.skipped()) return
 
+    // A breaking piece needs to be seen: strike, step back while it falls apart, then take the square.
+    const back = plan0.crumble ? this.stepBack(attacker, ev.from, cap.square) : undefined
     await this.impact(attacker, victim, cap.square, d, plan0)
     if (this.skipped()) return
+    if (back) await this.anim(attacker, [{ marginLeft: back.marginLeft, marginTop: back.marginTop }, { marginLeft: '0%', marginTop: '0%' }], { duration: 180, easing: 'ease-in-out' })
+    back?.done()
 
     // 3. Attacker glides to its real destination (differs only for en passant).
     if (cap.square !== ev.to) await this.slide(attacker, ev.to, 160)
@@ -421,17 +427,14 @@ export class DomPresenter implements StyledPresenter {
     const c = this.center(sq)
     this.cues.run(captureCues(plan, d.attackId, d.deathId), this.onCue)
     const jobs: Promise<void>[] = []
-    jobs.push(this.anim(attacker, ATTACK_FX[d.attackId] ?? [{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: gore === 'off' ? 200 : 520 }))
-    jobs.push(this.anim(victim, DEATH_FX[d.deathId] ?? [{ opacity: 1 }, { opacity: 0 }], { duration: gore === 'off' ? 250 : 750, easing: 'ease-in', delay: gore === 'off' ? 0 : 120 }))
-    if (gore !== 'off') {
-      jobs.push(this.shake())
-      this.flash(gore === 'full' ? 'rgba(200,0,0,.45)' : 'rgba(255,255,255,.5)')
-      this.particles(c.x, c.y, gore)
-      if (gore === 'full') this.decal(sq)
-    }
+    jobs.push(this.anim(attacker, ATTACK_FX[d.attackId] ?? [{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: plan.attackMs }))
+    jobs.push(this.crumble(victim, plan.deathMs, plan.deathDelayMs))
+    if (plan.shake) jobs.push(this.shake())
+    if (plan.flash) this.flash('rgba(255,255,255,.5)')
+    if (plan.particles !== 'none') this.particles(c.x, c.y, plan.particles)
     // Keep the banner off the kill: show it on the half of the board away from the victim.
     const victimTop = sqPos(sq, this.orientation === 'b').top
-    jobs.push(this.banner(d.title, d.line, gore, victimTop >= 50 ? '17%' : '83%'))
+    jobs.push(this.banner(d.title, d.line, gore, victimTop >= 50 ? '17%' : '83%', plan.bannerMs))
     await Promise.all(jobs)
   }
 
@@ -452,8 +455,43 @@ export class DomPresenter implements StyledPresenter {
     king.style.zIndex = '4'
     await this.wait(this.gore === 'off' ? 120 : 380) // a beat: the king realises
     if (this.skipped()) return
-    const plan = planCapture({ gore: this.gore, victimScreenRow: Math.floor(sqPos(mate.square, this.orientation === 'b').top / 12.5) })
+    const plan = planCapture({ gore: this.gore, victimScreenRow: Math.floor(sqPos(mate.square, this.orientation === 'b').top / 12.5), carved: true, tempo: this.tempo })
     await this.impact(attacker, king, mate.square, d, plan)
+  }
+
+  /** Crack the victim into jagged copies of itself, hold a moment, then let them fall. */
+  private crumble(victim: HTMLElement, ms: number, delay: number) {
+    const size = victim.offsetWidth
+    const jobs = shards().map((s) => {
+      const bit = victim.cloneNode(true) as HTMLElement
+      bit.style.clipPath = `polygon(${s.points.map(([x, y]) => `${x * 100}% ${y * 100}%`).join(',')})`
+      bit.style.zIndex = '7'
+      bit.style.opacity = '0'
+      this.fx.appendChild(bit)
+      const cx = s.points.reduce((n, p) => n + p[0], 0) / s.points.length - 0.5, cy = s.points.reduce((n, p) => n + p[1], 0) / s.points.length - 0.5
+      const crack = `translate(${cx * size * 0.09}px,${cy * size * 0.09}px)`
+      return this.anim(bit, [
+        { opacity: 1, transform: 'translate(0,0) rotate(0)', offset: 0 },
+        { opacity: 1, transform: crack, offset: CRACK * 0.5 },
+        { opacity: 1, transform: crack, offset: CRACK + s.late, easing: 'cubic-bezier(.5,0,1,.6)' },
+        { opacity: 0.9, transform: `translate(${s.dx * size}px,${s.dy * size}px) rotate(${s.spin}rad)`, offset: 0.85 },
+        { opacity: 0, transform: `translate(${s.dx * size * 1.1}px,${s.dy * size}px) rotate(${s.spin}rad)`, offset: 1 },
+      ], { duration: ms, delay })
+    })
+    const gone = victim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1, delay, fill: 'forwards' })
+    this.running.add(gone)
+    return Promise.all(jobs).then(() => {})
+  }
+
+  /** Offset an attacker most of a square back towards where it came from (margins are board-relative). */
+  private stepBack(el: HTMLElement, from: Square, onto: Square) {
+    const flip = this.orientation === 'b'
+    const a = sqPos(from, flip), b = sqPos(onto, flip)
+    const len = Math.hypot(b.left - a.left, b.top - a.top) || 1
+    const marginLeft = `${((a.left - b.left) / len) * 12.5 * 0.7}%`, marginTop = `${((a.top - b.top) / len) * 12.5 * 0.7}%`
+    const anim = el.animate([{ marginLeft: '0%', marginTop: '0%' }, { marginLeft, marginTop }], { duration: 140, easing: 'ease-out', fill: 'forwards' })
+    this.running.add(anim)
+    return { marginLeft, marginTop, done: () => anim.cancel() }
   }
 
   private skipped() {
@@ -461,7 +499,7 @@ export class DomPresenter implements StyledPresenter {
   }
 
   // ---------------- effects ----------------
-  private async banner(title: string, line: string, gore: GoreLevel, top: string) {
+  private async banner(title: string, line: string, gore: GoreLevel, top: string, ms = gore === 'off' ? 450 : 1300) {
     const el = document.createElement('div')
     el.className = `bc-banner ${gore}`
     el.style.top = top
@@ -474,7 +512,7 @@ export class DomPresenter implements StyledPresenter {
         { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.12 },
         { opacity: 1, transform: 'translate(-50%,-50%) scale(1.04)', offset: 0.85 },
         { opacity: 0, transform: 'translate(-50%,-50%) scale(1.1)' },
-      ], { duration: small ? 450 : 1300 }),
+      ], { duration: ms }),
     ])
   }
 
@@ -493,11 +531,12 @@ export class DomPresenter implements StyledPresenter {
     void this.anim(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 400 })
   }
 
-  private particles(x: number, y: number, gore: GoreLevel) {
+  private particles(x: number, y: number, kind: 'blood' | 'confetti' | 'dust') {
+    const gore = kind === 'blood' ? 'full' : kind === 'confetti' ? 'cartoon' : 'dust'
     const n = gore === 'full' ? 26 : 20
     const frag = document.createDocumentFragment()
     const specs: { el: HTMLElement; kf: Keyframe[]; ms: number }[] = []
-    const palette = gore === 'full' ? ['#b00010', '#d8001a', '#7a000b', '#ff2b3d'] : ['#ffd23f', '#3bceac', '#ee4266', '#6c8cff', '#fff']
+    const palette = gore === 'full' ? ['#b00010', '#d8001a', '#7a000b', '#ff2b3d'] : gore === 'dust' ? ['#d9cbb4', '#a8947a', '#7c6a55', '#efe6d4'] : ['#ffd23f', '#3bceac', '#ee4266', '#6c8cff', '#fff']
     for (let i = 0; i < n; i++) {
       const el = document.createElement('div')
       el.className = 'bc-particle'

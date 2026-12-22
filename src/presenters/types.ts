@@ -10,6 +10,8 @@ export interface StyledPresenter extends Presenter {
   pack: WeaponPack
   /** Skip every animation (accessibility / fatigue setting). */
   alwaysSkip: boolean
+  /** Capture animation length: 1 quick, 1.5 normal, 2.2 dramatic. */
+  tempo: number
   onPly?: (ev: PlyEvent) => void
   /** Sound/side-effect cues ("atk:slash", "death:scream", "move", "stop"). Presenter-agnostic ids. */
   onCue?: (id: string) => void
