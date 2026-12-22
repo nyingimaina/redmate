@@ -12,6 +12,7 @@ import { buildArm } from './arsenal'
 import type { WeaponId } from './finishers'
 import type { BodyPoint, Part, Performer } from './performer'
 import type { Act, Pose } from './duel'
+import type { V } from './ragdoll'
 import type { WeaponClass } from '../core/types'
 
 interface Kit {
@@ -420,6 +421,50 @@ export class Human implements Performer {
     this.turn('R UpperArm', 0, -f * 0.5 * amount, -f * 0.7 * amount)
     this.turn('L UpperArm', 0, 0, f * 0.6 * amount)
     this.turn('Head', 0, f * 0.55 * amount, 0) // eyes stay on the target
+  }
+
+  joints(): V[] {
+    this.root.updateMatrixWorld(true)
+    const at = (n: string) => wpos(this.bone(n)!)
+    const neck = at('Neck'), head = at('Head')
+    const top = head.clone().add(head.clone().sub(neck).normalize().multiplyScalar(0.17))
+    const arm = (s: string) => [at(`${s} UpperArm`), at(`${s} Forearm`), at(`${s} Hand`)]
+    const leg = (s: string) => [at(`${s} Thigh`), at(`${s} Calf`), at(`${s} Foot`)]
+    return [at('Pelvis'), at('Spine2'), neck, top, ...arm('L'), ...arm('R'), ...leg('L'), ...leg('R')].map((v) => [v.x, v.y, v.z] as V)
+  }
+
+  flop(to: V[]) {
+    const now = this.joints().map((j) => new THREE.Vector3(...j)), want = to.map((j) => new THREE.Vector3(...j))
+    // Which way the trunk is turned: up the spine, and across from left to right.
+    const trunk = (j: THREE.Vector3[]) => {
+      const up = j[2]!.clone().sub(j[0]!).normalize()
+      const across = j[7]!.clone().add(j[13]!).sub(j[4]!).sub(j[10]!)
+      across.addScaledVector(up, -across.dot(up)).normalize()
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, up, across.clone().cross(up)))
+    }
+    const hips = this.bone('Pelvis')!
+    const turned = trunk(want).multiply(trunk(now).invert()).multiply(wquat(hips))
+    hips.quaternion.copy(wquat(hips.parent!).invert().multiply(turned))
+    hips.position.copy(hips.parent!.worldToLocal(want[0]!.clone()))
+    hips.updateWorldMatrix(false, true)
+    const aim = (name: string, child: string, dir: THREE.Vector3) => {
+      const bone = this.bone(name)!
+      const have = wpos(this.bone(child)!).sub(wpos(bone)).normalize()
+      const q = new THREE.Quaternion().setFromUnitVectors(have, dir.clone().normalize()).multiply(wquat(bone))
+      bone.quaternion.copy(wquat(bone.parent!).invert().multiply(q))
+      bone.updateWorldMatrix(false, true)
+    }
+    const to_ = (a: number, b: number) => want[b]!.clone().sub(want[a]!)
+    aim('Spine', 'Neck', to_(0, 2))
+    aim('Neck', 'Head', to_(2, 3))
+    for (const [s, i] of [['L', 4], ['R', 7]] as const) {
+      aim(`${s} UpperArm`, `${s} Forearm`, to_(i, i + 1))
+      aim(`${s} Forearm`, `${s} Hand`, to_(i + 1, i + 2))
+      aim(`${s} Thigh`, `${s} Calf`, to_(i + 6, i + 7))
+      aim(`${s} Calf`, `${s} Foot`, to_(i + 7, i + 8))
+    }
+    if (this.cape) this.cape.quaternion.copy(wquat(this.cape.parent!).invert())
+    this.root.updateMatrixWorld(true)
   }
 
   /** +1 if facing +X, -1 if turned round. */

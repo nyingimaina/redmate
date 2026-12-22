@@ -2,6 +2,7 @@
 // its files fail to load (fighter.ts) both answer it.
 import type * as THREE from 'three'
 import type { Act, Pose } from './duel'
+import type { V } from './ragdoll'
 import type { WeaponId } from './finishers'
 
 export type Part = 'head' | 'arm' | 'torso'
@@ -28,5 +29,9 @@ export interface Performer {
   cut(part: Part): THREE.Group | undefined
   /** Hide the part (and hand the weapon to the loose arm), or put it back. */
   setCut(part: Part, gone: boolean): void
+  /** World positions of the joints a fall is worked out from (see ragdoll.ts). Absent: cannot crumple. */
+  joints?(): V[]
+  /** Bend the body, on top of the pose just set, so its joints sit at these points. */
+  flop?(to: V[]): void
   dispose(): void
 }

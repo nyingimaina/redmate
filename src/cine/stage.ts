@@ -8,6 +8,7 @@ import { buzz, type Buzz } from '../ui/haptics'
 import type { Appearance } from '../rig/types'
 import type { BoardState, Color } from '../core/types'
 import { FOV, Tabletop } from './tabletop'
+import { simulate, type Fall, type V } from './ragdoll'
 import { actorsAt, buildDuel, cameraAt, freezeOf, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
 import { BlockPerformer, disposeFighterMaterials } from './fighter'
 import { finisher, type FinisherDef } from './finishers'
@@ -69,6 +70,9 @@ export class CineScene {
   private embers: THREE.Points
   private smoke: THREE.Sprite[] = []
   private shadows: Record<Color, THREE.Mesh>
+  /** The loser's crumple, worked out in advance, and whether it took him off the board. */
+  private fall?: Fall
+  private fellOff = false
   private dummy = new THREE.Object3D()
 
   constructor(readonly spec: CineSpec, humans?: Awaited<ReturnType<typeof loadHumans>>) {
@@ -107,6 +111,7 @@ export class CineScene {
     this.smokeSprites()
     this.solveContacts(!!humans)
     this.cutParts()
+    this.planFall()
     this.planBursts()
     this.buildParticles()
     this.conjure()
@@ -155,6 +160,27 @@ export class CineScene {
     this.kings[w].arm(undefined)
   }
 
+  /** Let the beaten king go limp where the blow leaves him, and record what gravity does. */
+  private planFall() {
+    const { spec, duel, def } = this
+    if (spec.mode === 'draw' || ['ash', 'shatter', 'void', 'sink', 'slam', 'burst'].includes(def.effect)) return
+    const loser = other(spec.winner), body = this.kings[loser]
+    if (!body.joints) return
+    const hit = landsAt(duel)
+    const start = def.skewer ? duel.killAt + 1800 : def.effect === 'launch' ? hit + 40 : def.effect === 'shock' ? hit + 1100 : duel.killAt + 500
+    this.place(start)
+    const from = body.joints()
+    const away = sign(loser), thrown = def.effect === 'launch'
+    // Knocked back from the chest up while the knees give forwards.
+    const velocity = from.map((j, i): V => {
+      const high = Math.max(0, j[1] - 0.6)
+      return [away * (thrown ? 2.6 + high : 1.7 * high) - (i === 11 || i === 14 ? away * 0.7 : 0), thrown ? 1.8 : 0, high * 0.2]
+    })
+    const ms = duel.worldEnd - start + 2500
+    this.fall = simulate({ start, ms, from, velocity, onBoard: (x, z) => this.table.onBoard(x, z) })
+    this.fellOff = this.fall.at(start + ms)[0]![1] < -0.5
+  }
+
   /** Pose both kings at scene time w. */
   private place(w: number, idle = 0) {
     const { duel, spec, def } = this
@@ -164,7 +190,8 @@ export class CineScene {
     // Some ends stop the body where it stood instead of letting it keel over.
     const hit = landsAt(duel)
     const stiff = spec.mode !== 'draw' && w > hit && ['ash', 'shatter', 'void', 'sink', 'slam', 'burst', 'shock'].includes(def.effect) && !(def.effect === 'shock' && w > hit + 1100)
-    const held = stiff ? actorsAt(duel, hit, idle)[loser] : undefined
+    const falling = this.fall && w >= this.fall.start ? this.fall : undefined
+    const held = falling ? actorsAt(duel, falling.start, idle)[loser] : stiff ? actorsAt(duel, hit, idle)[loser] : undefined
     for (const c of SIDES) {
       const a = held && c === loser ? held : actors[c], k = this.kings[c]
       const armed = spec.mode !== 'draw' && c === spec.winner && w >= duel.drawAt
@@ -190,9 +217,16 @@ export class CineScene {
       k.root.visible = true
       k.tint(0, 0)
       this.shadows[c].visible = true
-      if (c === loser && spec.mode !== 'draw') this.suffer(k, w)
+      if (c === loser && spec.mode !== 'draw') this.suffer(k, falling ? falling.start : w)
       k.root.updateMatrixWorld(true)
       this.shadows[c].position.set(k.root.position.x, 0.011, k.root.position.z)
+      if (c === loser && falling) {
+        const joints = falling.at(w)
+        k.flop!(joints)
+        const [x, y, z] = joints[0]!
+        this.shadows[c].position.set(x, 0.011, z)
+        this.shadows[c].visible = y > 0 && this.table.onBoard(x, z)
+      }
     }
     if (phase === 'finish') this.skewer(w)
   }
@@ -424,7 +458,8 @@ export class CineScene {
         d.quaternion.setFromUnitVectors(up, new THREE.Vector3(v.x, v.y - G * t, v.z).normalize())
         d.scale.set(flying * 0.6, flying * (1 + speed * 0.35), flying * 0.6)
         put(this.drops, drop)
-        const stain = age >= lands ? size * (1 + Math.min(1, (age - lands) * 2)) : 0
+        const grounded = this.table.onBoard(b.pos.x + v.x * lands, b.pos.z + v.z * lands)
+        const stain = age >= lands && grounded ? size * (1 + Math.min(1, (age - lands) * 2)) : 0
         d.position.set(b.pos.x + v.x * lands, 0.012 + (drop % 300) * 0.000015, b.pos.z + v.z * lands)
         d.rotation.set(-Math.PI / 2, 0, rand(seed, 21) * Math.PI)
         d.scale.set(stain * (1 + rand(seed, 22)), stain, 1)
@@ -499,6 +534,8 @@ export class CineScene {
     const aspect = this.camera.aspect
     const pull = Math.max(1, Math.pow(1.35 / aspect, 0.75)) // portrait phones: step back so both fit
     const look = new THREE.Vector3(...shot.look)
+    // Follow him a little way over the side.
+    if (this.fall && this.fellOff && world > this.fall.start) look.y += Math.max(-1.1, Math.min(0, this.fall.at(world)[0]![1] * 0.5))
     this.camera.position.set(...shot.pos).sub(look).multiplyScalar(pull).add(look)
     this.camera.position.y = Math.max(0.35, this.camera.position.y) // stepping back from a low angle must not go under the floor
     const since = world - this.duel.killAt
@@ -507,7 +544,7 @@ export class CineScene {
 
     // Between the flat board and the fight: swing the camera over, and grow the kings out of their pieces.
     const u = smooth(Math.max(0, Math.min(1, rise)))
-    this.table.arrange(u, leaving && this.spec.mode !== 'draw')
+    this.table.arrange(u, leaving && this.spec.mode !== 'draw', this.fellOff)
     if (u < 1) {
       const top = this.table.overhead()
       this.camera.position.lerpVectors(top.pos, this.camera.position.clone(), u)
@@ -518,6 +555,7 @@ export class CineScene {
         if (from) k.root.position.lerpVectors(from, k.root.position.clone(), grow)
         k.root.scale.multiplyScalar(0.25 + 0.75 * grow)
         k.root.visible &&= u > 0.3 && !(leaving && this.spec.mode !== 'draw' && c !== this.spec.winner && u < 0.6)
+        if (this.fellOff && c !== this.spec.winner && leaving) k.root.visible = false
         this.shadows[c].visible = false
         k.root.updateMatrixWorld(true)
       }

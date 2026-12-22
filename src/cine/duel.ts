@@ -77,7 +77,7 @@ export const smooth = (u: number) => u * u * (3 - 2 * u)
 export const ramp = (t: number, a: number, b: number) => clamp01((t - a) / (b - a))
 
 /** Scene-time lengths: how long the loser sways, the weapon takes to come out, and the tail. */
-const pace = (plan: DuelPlan) => (plan.short ? { daze: 1800, draw: 900, outro: 600 } : { daze: 4000, draw: 2000, outro: 0 })
+const pace = (plan: DuelPlan) => (plan.short ? { daze: 1800, draw: 900, outro: 600 } : { daze: 4000, draw: 2000, outro: 900 })
 const FINISH = 3800
 const KILL = 1400 // within the finisher
 export const freezeOf = (plan: DuelPlan) => (plan.short ? 1000 : 1500)

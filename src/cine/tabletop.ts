@@ -75,6 +75,9 @@ export class Tabletop {
     }
   }
 
+  /** Is there board underfoot here? */
+  onBoard(x: number, z: number) { return Math.abs(x - this.centre.x) <= 4.15 && Math.abs(z - this.centre.z) <= 4.15 }
+
   /** Where a king's square is: fighters rise out of it and sink back. */
   square(c: Color) { return this.kingHome[c] }
 
@@ -82,13 +85,14 @@ export class Tabletop {
    * `rise` 0 = the board as it was, 1 = the kings are up and the others have stepped back.
    * `fallen`: on the way back, the beaten king's piece lies toppled.
    */
-  arrange(rise: number, fallen: boolean) {
+  arrange(rise: number, fallen: boolean, gone = false) {
     // The watchers step into shadow so the eye stays on the kings.
     for (const w of this.wood) { w.mat.color.copy(w.base).multiplyScalar(1 - 0.55 * rise); w.mat.emissive.copy(w.glow).multiplyScalar(1 - 0.75 * rise) }
     for (const p of this.pieces) {
       const king = p.type === 'k'
       // Kings turn into the fighters.
       p.obj.visible = !king || rise < 0.35 || (fallen && p.color === this.loser && rise < 0.6)
+      if (gone && king && fallen && p.color === this.loser) p.obj.visible = false // he went over the side
       p.obj.position.copy(p.home)
       p.obj.rotation.set(0, 0, 0)
       if (king) {
