@@ -2,7 +2,8 @@ import './style.css'
 import { mountShell } from './ui/shell'
 import { Strips } from './ui/strips'
 import { GAME_NAME } from './config'
-import { Game } from './core/game'
+import { Chess } from 'chess.js'
+import { boardOf, Game } from './core/game'
 import type { Seat } from './core/game'
 import type { Color, MoveMsg, PlyEvent, Transport } from './core/types'
 import { AITransport } from './transport/ai'
@@ -17,12 +18,11 @@ import { RECIPES } from './audio/recipes'
 import { DomPresenter } from './presenters/dom'
 import { buzz, setHaptics } from './ui/haptics'
 import { gameStats } from './core/stats'
-import { crumble } from './audio/alerts'
+import { crumble, kingsMeet } from './audio/alerts'
 import { threatTo } from './audio/threat'
 import { attention } from './ui/attention'
 import { Tempo } from './transport/tempo'
 import { afterGame, atStep, LADDER, START_STEP, type Form } from './transport/difficulty'
-import { curtainSound, raiseCurtain } from './ui/curtain'
 import { ChessClock, CONTROLS, formatClock, parseControl } from './core/clock'
 import { tick, tickGap } from './audio/tick'
 import type { GoreLevel, StyledPresenter, WeaponPack } from './presenters/types'
@@ -47,28 +47,36 @@ const loadForm = (): Form => {
 }
 let rated = false // this game counts toward the adaptive level
 
-// ---- 3D end scene: lazy-loaded, plays when a game ends and before the cheers ----
+// ---- 3D end scene: lazy-loaded, played on the board when a game ends, before the cheers ----
 const loadCine = () => import('./cine/finale')
 /** Fetch the duel's code and models while the game is being played, so the end has less to wait for. */
 const warmCine = () => { if ($<HTMLInputElement>('cine').checked) void loadCine().then((c) => c.loadHumans()).catch(() => {}) }
-const cineOpts = () => ({
-  gore: $<HTMLSelectElement>('gore').value as GoreLevel,
-  volume: $<HTMLInputElement>('sound').checked ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
-})
-async function playScene(kind: 'end' | 'preview') {
-  if (!game) return
-  const king = (id: string, side: string) => game!.roster.characters[id]?.name ?? side
-  sfx.unlock()
-  const lift = raiseCurtain(king('w-e1', 'White'), king('b-e8', 'Black'), gameStats(game.log, game.roster, performance.now() - startedAt))
-  sfx.run(curtainSound)
-  music.duck(30_000)
-  try {
-    const c = await loadCine()
-    const spec = kind === 'end' ? c.specForGame(game.log, game.roster, cineOpts()) : c.specForPreview(game.roster, cineOpts())
-    if (spec) await c.playCinematic(spec, sfx.context, lift)
-  } finally {
-    void lift()
+/** Cancels the ending if the player moves on while it is up. */
+let scene: AbortController | undefined
+const cineOpts = () => {
+  const plies = game!.log.filter((e) => e.kind === 'ply')
+  const last = game!.log[game!.log.length - 1]
+  return {
+    gore: $<HTMLSelectElement>('gore').value as GoreLevel,
+    volume: $<HTMLInputElement>('sound').checked ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
+    local: ($<HTMLSelectElement>('mode').value === 'hot' ? ['w', 'b'] : [mine]) as Color[],
+    board: last?.kind === 'gameover' ? last.boardAfter : plies[plies.length - 1]?.boardAfter ?? boardOf(new Chess()),
+    orientation: mine,
+    stats: gameStats(game!.log, game!.roster, performance.now() - startedAt),
   }
+}
+async function playScene(kind: 'end' | 'preview', onResult?: () => void) {
+  if (!game) return
+  scene?.abort()
+  const mineNow = (scene = new AbortController())
+  sfx.unlock()
+  const c = await loadCine()
+  const spec = kind === 'end' ? c.specForGame(game.log, game.roster, cineOpts()) : c.specForPreview(game.roster, cineOpts())
+  if (!spec || mineNow.signal.aborted) return
+  sfx.run(kingsMeet)
+  music.duck(14_000)
+  const { rematch } = await c.playCinematic(spec, sfx.context, mineNow.signal, onResult)
+  if (rematch) void newGame()
 }
 
 const addMove = (san: string, captured: boolean) => {
@@ -153,7 +161,11 @@ function applySettings(p: StyledPresenter) {
       const end = () => music.end(res, res === 'w' ? { winners: w, losers: b } : res === 'b' ? { winners: b, losers: w } : { winners: w, losers: b })
       // The 3D scene (if on) goes first; the crowd and fanfare land when the viewer comes back to the board.
       $<HTMLButtonElement>('resign').disabled = true
-      if ($<HTMLInputElement>('cine').checked && !$<HTMLInputElement>('skipall').checked) void playScene('end').catch((e) => console.error(e)).finally(end)
+      if ($<HTMLInputElement>('cine').checked && !$<HTMLInputElement>('skipall').checked) {
+        let cheered = false // the crowd lands with the result, or on the way out if that never showed
+        const cheer = () => { if (!cheered) { cheered = true; end() } }
+        void playScene('end', cheer).catch((e) => console.error(e)).finally(cheer)
+      }
       else end()
     }
     else if (id === 'crumble') { sfx.run(crumble); buzz('blunt') }
@@ -230,6 +242,7 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
   const ticket = ++starting
   game?.stop()
   presenter?.skip()
+  scene?.abort()
   await new Promise((r) => setTimeout(r, 60))
   if (ticket !== starting) return
   const want = $<HTMLSelectElement>('renderer').value as RendererKind

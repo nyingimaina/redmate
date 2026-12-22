@@ -6,7 +6,8 @@ import type { Ctx } from '../audio/engine'
 import { bodyFall, bowRelease, clang, gunshot, impactSound, swoosh, weaponSound } from '../audio/impacts'
 import { buzz, type Buzz } from '../ui/haptics'
 import type { Appearance } from '../rig/types'
-import type { Color } from '../core/types'
+import type { BoardState, Color } from '../core/types'
+import { FOV, Tabletop } from './tabletop'
 import { actorsAt, buildDuel, cameraAt, FREEZE_MS, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
 import { BlockPerformer, disposeFighterMaterials } from './fighter'
 import { finisher, type FinisherDef } from './finishers'
@@ -23,33 +24,34 @@ export interface CineSpec extends DuelPlan {
   gore: 'full' | 'cartoon' | 'off'
   /** 0 = silent. */
   volume: number
+  /** The winner is at this screen: wait a moment for them to tap before finishing. */
+  tap?: boolean
+  /** The final position, and the side that was nearest on screen: the scene is played on it. */
+  board: BoardState
+  orientation: Color
+  stats?: { headline: string; rows: [string, string][] }
 }
-export interface CineStats { frames: number; avg: number; p95: number; worst: number; slow: number }
+export interface CineStats { frames: number; avg: number; p95: number; worst: number; slow: number; rematch: boolean }
 
 const AMBIENT = 12
 const EMBERS = 260
 const SIDES = ['w', 'b'] as const
+/** How long the finisher waits for a tap. */
+const PATIENCE = 3000
+/** Down from the board into the fight, and back; and the beat on the last shot before leaving it. */
+const DIVE = 1100, LINGER = 700
 
 /** Deterministic noise so the scene is identical on every replay. */
 const rand = (i: number, salt: number) => { const x = Math.sin(i * 127.1 + salt * 311.7) * 43758.5453; return x - Math.floor(x) }
 const face = (c: Color) => -sign(c) // the way this king faces along x
-
-function skyTexture() {
-  const c = document.createElement('canvas'); c.width = 4; c.height = 256
-  const g = c.getContext('2d')!
-  const grad = g.createLinearGradient(0, 0, 0, 256)
-  for (const [at, col] of [[0, '#07040a'], [0.38, '#1c0a10'], [0.5, '#8a2c14'], [0.56, '#d9772a'], [0.62, '#3a150e'], [1, '#0a0506']] as const) grad.addColorStop(at, col)
-  g.fillStyle = grad; g.fillRect(0, 0, 4, 256)
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace
-  return t
-}
 
 interface Burst { at: number; pos: THREE.Vector3; dir: THREE.Vector3; speed: number; spread: number; count: number; spark?: boolean }
 interface Severed { part: Part; at: number; piece: THREE.Group; from: THREE.Vector3; vel: THREE.Vector3; rest: number; lands: number; spin: THREE.Vector3; stump: THREE.Mesh }
 
 export class CineScene {
   readonly scene = new THREE.Scene()
-  readonly camera = new THREE.PerspectiveCamera(40, 1, 0.1, 80)
+  readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 80)
+  readonly table: Tabletop
   readonly duel: Duel
   private kings: Record<Color, Performer>
   private contacts: Record<'duel' | 'finish', Record<Color, Partial<Record<Strike, { hit: number; tip: THREE.Vector3 }>>>> = { duel: { w: {}, b: {} }, finish: { w: {}, b: {} } }
@@ -73,23 +75,14 @@ export class CineScene {
     this.duel = buildDuel(spec)
     this.def = finisher(spec.finisher)
     const s = this.scene
-    s.background = new THREE.Color(0x0a0506)
-    s.fog = new THREE.Fog(0x2a0f0c, 8, 24)
-    s.add(new THREE.Mesh(new THREE.SphereGeometry(30, 16, 12), new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, fog: false })))
+    // The page's own dark, not a painted sky: this is still the game.
+    s.background = new THREE.Color(0x12090b)
+    s.fog = new THREE.Fog(0x12090b, 14, 30)
     // Lighting does the grading: dim cool fill, warm key, hard warm rim from the sunset behind.
     s.add(new THREE.HemisphereLight(0x8899cc, 0x1a0806, 0.85))
     const key = new THREE.DirectionalLight(0xffd9b0, 1.4); key.position.set(2, 4, 5); s.add(key)
     const rim = new THREE.DirectionalLight(0xff7a2a, 3); rim.position.set(-1, 2.2, -5); s.add(rim)
     const back = new THREE.DirectionalLight(0x5a7dff, 1.1); back.position.set(5, 1.5, -2); s.add(back)
-
-    const tiles = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.08, 1), new THREE.MeshLambertMaterial(), 100)
-    for (let i = 0; i < 100; i++) {
-      this.dummy.position.set((i % 10) - 4.5, -0.04, Math.floor(i / 10) - 4.5)
-      this.dummy.updateMatrix()
-      tiles.setMatrixAt(i, this.dummy.matrix)
-      tiles.setColorAt(i, new THREE.Color(((i % 10) + Math.floor(i / 10)) % 2 ? 0x3b2619 : 0x8d7556))
-    }
-    s.add(tiles)
 
     // Realistic bodies when their files loaded; the code-built figures otherwise.
     const cast = (look: Appearance): Performer => (humans ? new Human(humans, look) : new BlockPerformer(look))
@@ -97,6 +90,9 @@ export class CineScene {
     const blob = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.4, depthWrite: false })
     const shadow = () => { const m = new THREE.Mesh(new THREE.CircleGeometry(0.42, 16), blob); m.rotation.x = -Math.PI / 2; m.position.y = 0.011; s.add(m); return m }
     this.shadows = { w: shadow(), b: shadow() }
+    const loser = other(spec.winner)
+    this.table = new Tabletop(spec.board, loser, sign(loser) * 0.9, spec.orientation)
+    s.add(this.table.group)
     for (const c of SIDES) {
       this.kings[c].root.rotation.y = c === 'w' ? 0 : Math.PI
       s.add(this.kings[c].root)
@@ -160,25 +156,26 @@ export class CineScene {
   }
 
   /** Pose both kings at scene time w. */
-  private place(w: number) {
+  private place(w: number, idle = 0) {
     const { duel, spec, def } = this
-    const actors = actorsAt(duel, w)
+    const actors = actorsAt(duel, w, idle)
     const phase = w < duel.finishAt || spec.mode === 'draw' ? 'duel' : 'finish'
     const loser = other(spec.winner)
     // Some ends stop the body where it stood instead of letting it keel over.
     const hit = landsAt(duel)
     const stiff = spec.mode !== 'draw' && w > hit && ['ash', 'shatter', 'void', 'sink', 'slam', 'burst', 'shock'].includes(def.effect) && !(def.effect === 'shock' && w > hit + 1100)
-    const held = stiff ? actorsAt(duel, hit)[loser] : undefined
+    const held = stiff ? actorsAt(duel, hit, idle)[loser] : undefined
     for (const c of SIDES) {
       const a = held && c === loser ? held : actors[c], k = this.kings[c]
-      const armed = phase === 'finish' && c === spec.winner && w >= duel.finishAt + 120
+      const armed = spec.mode !== 'draw' && c === spec.winner && w >= duel.drawAt
       k.arm(armed ? def.weapon : undefined)
       // Thrown gear is no longer in the hand once it is in the air.
-      k.holding(!(armed && def.shot === 'weapon' && w >= fireAt(duel)) && !(armed && def.shot === 'chain' && w >= fireAt(duel) && w < hit + 480))
+      k.holding(!a.empty && !(armed && def.shot === 'weapon' && w >= fireAt(duel)) && !(armed && def.shot === 'chain' && w >= fireAt(duel) && w < hit + 480))
       const act = a.pose.act as Strike
       const contact = this.contacts[phase][c][act] ?? this.contacts.duel[c][act]
       if (contact) k.hitAt[act] = contact.hit
       k.pose(a.pose)
+      if (a.sway) k.sway(...a.sway)
       let x = a.x, z = 0
       if (a.lunge > 0 && contact) {
         const foe = actors[other(c)].x, f = face(c)
@@ -348,9 +345,6 @@ export class CineScene {
         this.place(cue.world)
         const tip = this.kings[cue.by ?? 'w'].tip.getWorldPosition(new THREE.Vector3())
         add(cue.world, tip, [0, 0.6, 0.3], 2.2, 2.4, 24, true)
-      } else if (cue.kind === 'hit' && cue.on) {
-        this.place(cue.world)
-        add(cue.world, this.kings[cue.on].point('chest'), [sign(cue.on), 0.5, 0], 1.6, 1.3, 34)
       }
     }
     this.planDebris()
@@ -493,14 +487,14 @@ export class CineScene {
   }
 
   /** Pose everything for real time t (ms). A pure function of t, so scrubbing and replay are exact. */
-  renderState(t: number): Shot & { world: number } {
+  renderState(t: number, idle = 0, rise = 1, leaving = false): Shot & { world: number } {
     const world = worldAt(this.duel, t)
-    this.place(world)
+    this.place(world, idle)
     this.pieces(world)
     this.particles(world)
     this.fx?.draw({ w: world, fire: fireAt(this.duel), hit: landsAt(this.duel), muzzle: this.muzzle, target: this.target, stuck: this.kings[other(this.spec.winner)].point(this.def.at), dir: face(this.spec.winner) })
-    this.atmosphere(world)
-    const shot = cameraAt(this.duel, t)
+    this.atmosphere(world + idle)
+    const shot = cameraAt(this.duel, t, idle)
     const aspect = this.camera.aspect
     const pull = Math.max(1, Math.pow(1.35 / aspect, 0.75)) // portrait phones: step back so both fit
     const look = new THREE.Vector3(...shot.look)
@@ -509,6 +503,33 @@ export class CineScene {
     const since = world - this.duel.killAt
     if (since >= 0 && since < 260 && !shot.frozen) this.camera.position.y += Math.sin(since * 0.11) * 0.07 * (1 - since / 260) // shake
     this.camera.lookAt(look)
+
+    // Between the flat board and the fight: swing the camera over, and grow the kings out of their pieces.
+    const u = smooth(Math.max(0, Math.min(1, rise)))
+    this.table.arrange(u, leaving && this.spec.mode !== 'draw')
+    if (u < 1) {
+      const top = this.table.overhead()
+      this.camera.position.lerpVectors(top.pos, this.camera.position.clone(), u)
+      this.camera.quaternion.slerpQuaternions(top.quat, this.camera.quaternion.clone(), u)
+      for (const c of SIDES) {
+        const k = this.kings[c], from = this.table.square(c)
+        const grow = Math.max(0, Math.min(1, (u - 0.3) / 0.7))
+        if (from) k.root.position.lerpVectors(from, k.root.position.clone(), grow)
+        k.root.scale.multiplyScalar(0.25 + 0.75 * grow)
+        k.root.visible &&= u > 0.3 && !(leaving && this.spec.mode !== 'draw' && c !== this.spec.winner && u < 0.6)
+        this.shadows[c].visible = false
+        k.root.updateMatrixWorld(true)
+      }
+      for (const m of [this.drops, this.splats, this.sparks, this.fx?.group]) if (m) m.visible = u > 0.6
+      for (const sm of this.smoke) sm.visible = u > 0.6
+      this.embers.visible = u > 0.6
+      if (u < 0.6) { // nothing severed or shattered is left lying on the board
+        for (const x of this.severed) x.piece.visible = x.stump.visible = false
+        for (const x of this.debris) x.mesh.visible = false
+      }
+    } else {
+      for (const m of [this.drops, this.splats, this.sparks, this.fx?.group, this.embers, ...this.smoke]) if (m) m.visible = true
+    }
     return { ...shot, world }
   }
 
@@ -523,7 +544,7 @@ export class CineScene {
   }
 }
 
-const BUZZ: Partial<Record<Cue['kind'], Buzz>> = { gun: 'gun', blast: 'blunt', saw: 'blunt', zap: 'blade', fire: 'step', bow: 'arrow', clang: 'step', hit: 'blade', sever: 'blunt', crush: 'blunt', stab: 'blade', fall: 'fall', thud: 'step' }
+const BUZZ: Partial<Record<Cue['kind'], Buzz>> = { gun: 'gun', blast: 'blunt', saw: 'blunt', zap: 'blade', fire: 'step', bow: 'arrow', clang: 'step', sever: 'blunt', crush: 'blunt', stab: 'blade', fall: 'fall', thud: 'step' }
 
 /** The whole soundtrack is rendered once, ahead of playback, so nothing is synthesised live during the scene. */
 async function renderSound(duel: Duel, wet: boolean): Promise<AudioBuffer> {
@@ -539,15 +560,14 @@ async function renderSound(duel: Duel, wet: boolean): Promise<AudioBuffer> {
     o.connect(g); g.connect(out); o.start(from / 1000); o.stop(to / 1000 + 0.05)
   }
   const drum = (ms: number, gain: number) => tone(95, 42, ms, ms + 420, gain)
-  // War drums under the whole fight, quickening until the blow.
-  const kill = duel.plan.mode === 'draw' ? duel.duration : realAt(duel, duel.finishAt)
-  for (let t = 200, i = 0; t < kill - 400; i++, t += lerp(900, 420, t / kill)) drum(t, i % 2 ? 0.25 : 0.45)
+  // A heart labouring while the loser sways, then racing as the blow comes.
+  const drawn = realAt(duel, duel.drawAt)
+  const kill = duel.plan.mode === 'draw' ? drawn : realAt(duel, duel.killAt)
+  for (let t = 100; t < kill - 300; t += t < drawn ? 850 : 480) { drum(t, 0.5); drum(t + 190, 0.32) }
   duel.cues.forEach((c, i) => {
     switch (c.kind) {
-      case 'step': drum(c.t, 0.3); break
       case 'swing': hit(swoosh, c.t, 1, i); break
       case 'clang': hit(clang, c.t, 0.9 + rand(i, 40) * 0.25, i); break
-      case 'hit': hit((x) => impactSound(x, 'blade', wet), c.t, 1, i); break
       case 'thud': hit((x) => bodyFall(x, false), c.t, 1.1, i); break
       case 'sever': hit((x) => impactSound(x, 'blade', wet), c.t, 0.8, i); hit((x) => impactSound(x, 'unarmed', wet), c.t + 30, 0.9, i + 1); break
       case 'crush': hit((x) => impactSound(x, 'blunt', wet), c.t, 0.75, i); hit((x) => impactSound(x, 'blunt', wet), c.t + 70, 1.2, i + 1); break
@@ -568,8 +588,36 @@ function el(tag: string, cls: string, parent: HTMLElement, text = '') {
   return e
 }
 
-/** Show the duel full screen; resolves when the viewer continues (or skips). */
-export async function playCinematic(spec: CineSpec, audio?: AudioContext, ready?: () => Promise<void>): Promise<CineStats> {
+/** One beat, to loop while the winner makes up their mind. */
+async function renderHeart(): Promise<AudioBuffer> {
+  const sr = 32000
+  const ac = new OfflineAudioContext(1, Math.ceil(sr * 0.85), sr)
+  for (const [at, gain] of [[0, 0.5], [0.19, 0.32]] as const) {
+    const o = ac.createOscillator(), g = ac.createGain()
+    o.frequency.setValueAtTime(95, at); o.frequency.exponentialRampToValueAtTime(42, at + 0.4)
+    g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(gain, at + 0.04); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.4)
+    o.connect(g); g.connect(ac.destination); o.start(at); o.stop(at + 0.45)
+  }
+  return ac.startRendering()
+}
+
+/** Where the board is on the page; the scene is played exactly there. */
+function boardBox() {
+  const board = document.querySelector<HTMLElement>('#game .bc-wrap, #game .bcp-wrap')
+  const r = board?.getBoundingClientRect()
+  if (board && r && r.width > 100) return new DOMRect(r.left + board.clientLeft, r.top + board.clientTop, board.clientWidth, board.clientHeight) // inside its frame
+  const size = Math.min(window.innerWidth, window.innerHeight)
+  return new DOMRect((window.innerWidth - size) / 2, (window.innerHeight - size) / 2, size, size)
+}
+
+/** Play the ending on the board; resolves when the viewer goes back to the game or asks for another. */
+export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal?: AbortSignal, onResult?: () => void): Promise<CineStats> {
+  const humans = await loadHumans().catch((e) => { console.warn('[cine] realistic bodies unavailable, using block figures', e); return undefined })
+  const none: CineStats = { frames: 0, avg: 0, p95: 0, worst: 0, slow: 0, rematch: false }
+  if (signal?.aborted) return none
+  const shot = new CineScene(spec, humans)
+  const total = shot.duration
+
   const root = el('div', 'cine', document.body)
   root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', 'The final duel')
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
@@ -587,20 +635,25 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, ready?
     el('u', '', bars[c]); el('s', '', bars[c]) // the pale trail behind, then what is left
   }
   const shout = el('div', 'cine-shout', root)
-  const card = el('div', 'cine-card', root)
+  const prompt = el('div', 'cine-tap', root, 'Tap to finish')
   const winner = spec.winner === 'w' ? 'White' : 'Black'
-  el('b', '', card, spec.mode === 'draw' ? spec.title : `${winner} wins`); el('i', '', card, spec.mode === 'draw' ? spec.line : `${spec.title} · ${spec.line}`)
-  const stat = el('div', 'cine-stats', root)
-  const actions = el('div', 'cine-actions', root)
+  const loser = spec.winner === 'w' ? 'Black' : 'White'
+  // The result, in the game's own dress.
+  const panel = el('div', 'cine-panel', root)
+  el('b', '', panel, spec.mode === 'draw' ? spec.title : `${winner} wins`)
+  el('i', '', panel, spec.mode === 'draw' ? spec.line : `${spec.title} · ${spec.line}`)
+  const list = el('dl', '', panel)
+  for (const [label, value] of spec.stats?.rows ?? []) { const row = el('div', '', list); el('dt', '', row, label); el('dd', '', row, value) }
+  const actions = el('div', 'cine-actions', panel)
+  const rematch = el('button', '', actions, 'Rematch')
   const again = el('button', '', actions, 'Watch again')
-  const done = el('button', '', actions, 'Skip')
+  const back = el('button', '', actions, 'View board')
 
-  const humans = await loadHumans().catch((e) => { console.warn('[cine] realistic bodies unavailable, using block figures', e); return undefined })
-  const shot = new CineScene(spec, humans)
-  const total = shot.duration
   const fit = () => {
-    renderer.setSize(root.clientWidth, root.clientHeight, false)
-    shot.camera.aspect = root.clientWidth / Math.max(1, root.clientHeight)
+    const r = boardBox()
+    Object.assign(root.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` })
+    renderer.setSize(r.width, r.height, false)
+    shot.camera.aspect = r.width / Math.max(1, r.height)
     shot.camera.updateProjectionMatrix()
   }
   fit()
@@ -608,71 +661,97 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, ready?
   // Warm up: compile shaders and render the soundtrack before the clock starts, so neither hitches.
   shot.renderState(0); renderer.compile(shot.scene, shot.camera)
   const sound = audio && spec.volume > 0 ? await renderSound(shot.duel, spec.gore !== 'off').catch(() => undefined) : undefined
+  const heart = sound && spec.tap ? await renderHeart().catch(() => undefined) : undefined
 
   let source: AudioBufferSourceNode | undefined
-  const playSound = () => {
+  const playSound = (buffer = sound, from = 0, loop = false) => {
     source?.stop()
-    if (!sound || !audio) return
+    source = undefined
+    if (!buffer || !audio) return
     void audio.resume()
     const g = audio.createGain(); g.gain.value = spec.volume; g.connect(audio.destination)
-    source = audio.createBufferSource(); source.buffer = sound; source.connect(g); source.start()
+    source = audio.createBufferSource(); source.buffer = buffer; source.loop = loop; source.connect(g); source.start(0, from)
   }
 
   const cues = shot.duel.cues
-  let thumped = 0
-  let start = 0, last = 0, raf = 0, finished = false
+  const killAt = realAt(shot.duel, shot.duel.killAt)
+  // The wait for the winner's tap: the story stops, the dazed king keeps swaying.
+  const holdAt = spec.tap && spec.mode !== 'draw' ? realAt(shot.duel, shot.duel.drawAt) : Infinity
+  let thumped = 0, raf = 0, last = 0
+  let began = 0, start = 0, ending = 0
+  let waitingSince = 0, waited = 0, released = false, tapped = false, skipped = false
   const gaps: number[] = []
   const stats = (): CineStats => {
     const s = [...gaps].sort((a, b) => a - b)
     const r = (x = 0) => Math.round(x * 10) / 10
-    return { frames: s.length, avg: r(s.reduce((a, b) => a + b, 0) / (s.length || 1)), p95: r(s[Math.floor(s.length * 0.95)]), worst: r(s[s.length - 1]), slow: s.filter((g) => g > 34).length }
+    return { ...none, frames: s.length, avg: r(s.reduce((a, b) => a + b, 0) / (s.length || 1)), p95: r(s[Math.floor(s.length * 0.95)]), worst: r(s[s.length - 1]), slow: s.filter((g) => g > 34).length }
   }
-  const killAt = realAt(shot.duel, shot.duel.killAt)
-  const draw = (t: number) => {
-    const f = shot.renderState(t)
+
+  const draw = (t: number, idle = waited, rise = 1, leaving = false) => {
+    const f = shot.renderState(t, idle, rise, leaving)
     renderer.render(shot.scene, shot.camera)
+    renderer.domElement.style.opacity = leaving ? '1' : String(Math.min(1, rise * 3)) // the flat board dissolves into this one
     const sinceKill = t - killAt
-    flash.style.opacity = String(spec.mode !== 'draw' && sinceKill >= 0 && sinceKill < 170 ? 0.75 * (1 - sinceKill / 170) : 0)
-    root.classList.toggle('frozen', f.frozen)
+    const inside = rise >= 1
+    flash.style.opacity = String(inside && spec.mode !== 'draw' && sinceKill >= 0 && sinceKill < 170 ? 0.75 * (1 - sinceKill / 170) : 0)
+    root.classList.toggle('frozen', inside && f.frozen)
+    root.classList.toggle('inside', inside)
     const d = shot.duel
     for (const c of SIDES) {
       const left = healthAt(d, c, f.world)
       bars[c].style.setProperty('--left', `${Math.round(left * 100)}%`)
       bars[c].classList.toggle('low', left < 0.25)
+      bars[c].classList.toggle('sliver', left > 0 && left < 0.1)
     }
-    const word = f.world > d.intro - 600 && f.world < d.intro + 500 ? 'Fight!' : spec.mode !== 'draw' && f.world > d.finishAt && f.world < d.killAt - 350 ? 'Finish the king!' : ''
+    const word = inside && spec.mode !== 'draw' && f.world > 150 && f.world < d.killAt - 350 ? `Finish ${loser} King!` : ''
     if (word && shout.textContent !== word) shout.textContent = word
     shout.classList.toggle('on', !!word)
-    card.classList.toggle('on', f.title)
+    shout.classList.toggle('title', f.title && inside)
   }
+
   const loop = (now: number) => {
-    if (!start) start = now
+    raf = requestAnimationFrame(loop)
+    if (!began) { began = now; draw(0, 0, 0); return }
     else gaps.push(now - last)
     last = now
-    const t = now - start
+    if (ending) { // back up to the board, then the result
+      const u = 1 - (now - ending) / DIVE
+      draw(total, waited, Math.max(0, u), true)
+      if (u <= 0) { cancelAnimationFrame(raf); root.classList.add('ended'); onResult?.(); console.log('[cine]', JSON.stringify(stats())) }
+      return
+    }
+    if (now - began < DIVE && !skipped) { draw(0, 0, (now - began) / DIVE); return }
+    if (!start) { start = now; playSound() }
+    let t = now - start
+    if (!released && t >= holdAt) {
+      if (!waitingSince) { waitingSince = now; playSound(heart, 0, true); prompt.classList.add('on') }
+      const idle = now - waitingSince
+      if (!tapped && idle < PATIENCE) { draw(holdAt, idle); return }
+      released = true; waited = idle; start = now - holdAt; t = holdAt
+      prompt.classList.remove('on')
+      playSound(sound, holdAt / 1000)
+    }
+    if (skipped) { t = total; released = true; prompt.classList.remove('on') }
     draw(Math.min(t, total))
-    for (; thumped < cues.length && t >= cues[thumped]!.t; thumped++) { const kind = BUZZ[cues[thumped]!.kind]; if (kind) buzz(kind) }
-    if (t < total) { raf = requestAnimationFrame(loop); return }
-    finished = true
-    const s = stats()
-    console.log(`[cine] frames=${s.frames} avg=${s.avg}ms p95=${s.p95}ms worst=${s.worst}ms over34ms=${s.slow} size=${renderer.domElement.width}x${renderer.domElement.height}`)
-    stat.textContent = `${s.frames} frames · avg ${s.avg} ms · 95% under ${s.p95} ms · worst ${s.worst} ms`
-    root.classList.add('ended')
-    done.textContent = 'Continue'
+    for (; thumped < cues.length && t >= cues[thumped]!.t; thumped++) { const kind = BUZZ[cues[thumped]!.kind]; if (kind && !skipped) buzz(kind) }
+    if (t >= total + LINGER || skipped) { ending = now; shout.classList.remove('on') }
   }
+
   const run = () => {
     cancelAnimationFrame(raf)
-    start = 0; thumped = 0; finished = false; gaps.length = 0
-    root.classList.remove('ended'); done.textContent = 'Skip'; stat.textContent = ''
-    playSound()
+    thumped = 0; began = 0; start = 0; ending = 0; gaps.length = 0
+    waitingSince = 0; waited = 0; released = false; tapped = false; skipped = false
+    root.classList.remove('ended'); prompt.classList.remove('on')
     raf = requestAnimationFrame(loop)
   }
-  await ready?.() // lift whatever covered the wait, then start the clock
-  if (import.meta.env.DEV) (window as unknown as { __cine?: unknown }).__cine = { scene: shot, draw, total, finished: () => finished, hold: () => cancelAnimationFrame(raf) }
+  if (import.meta.env.DEV) (window as unknown as { __cine?: unknown }).__cine = { scene: shot, draw, total, hold: () => cancelAnimationFrame(raf) }
   run()
 
   return new Promise((resolve) => {
-    const close = () => {
+    let done = false
+    const close = (again_ = false) => {
+      if (done) return
+      done = true
       cancelAnimationFrame(raf)
       source?.stop()
       navigator.vibrate?.(0)
@@ -680,11 +759,22 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, ready?
       window.removeEventListener('keydown', key)
       shot.dispose(); renderer.dispose(); renderer.forceContextLoss()
       root.remove()
-      resolve(stats())
+      resolve({ ...stats(), rematch: again_ })
     }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    // One gesture does the obvious thing: finish him while waiting, otherwise jump to the result.
+    const tap = () => {
+      if (waitingSince && !released) tapped = true
+      else if (!ending && !(spec.tap && !released)) skipped = true
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close()
+      else if ((e.key === ' ' || e.key === 'Enter') && !(e.target as HTMLElement).closest('button')) { e.preventDefault(); tap() }
+    }
     window.addEventListener('keydown', key)
+    signal?.addEventListener('abort', () => close())
+    root.addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest('button')) tap() })
+    rematch.addEventListener('click', () => close(true))
     again.addEventListener('click', run)
-    done.addEventListener('click', close)
+    back.addEventListener('click', () => close())
   })
 }

@@ -230,7 +230,7 @@ export class BlockPerformer implements Performer {
     const at = (j: JointValues) => this.figure.pose(j)
     this.figure.fall(0)
     if (p.act === 'walk') { const s = p.p * 5; at({ ...REST, legF: 0.5 * Math.sin(s), legB: -0.5 * Math.sin(s), armF: 0.25, torso: 0.08, hop: Math.abs(Math.sin(s)) * 2 }) }
-    else if (p.act === 'guard') at({ ...REST, hop: Math.sin(p.p * 2.4) * 0.4 })
+    else if (p.act === 'guard' || p.act === 'dazed') at({ ...REST, hop: Math.sin(p.p * 2.4) * 0.4 })
     else if (p.act === 'kneel') at({ ...REST, legF: 1.1 * p.mix, legB: -0.3 * p.mix, torso: 0.45 * p.mix, head: 0.4 * p.mix, hop: -10 * p.mix })
     else if (p.act === 'die') { at(sampleClip(deathClip(''), p.p)); this.figure.fall(Math.pow(Math.max(0, (p.p - 0.25) / 0.75), 2)) }
     else if (p.act === 'block' || p.act === 'hurt' || p.act === 'hurtHead' || p.act === 'knock' || p.act === 'roll') at({ ...REST, torso: -0.2 * p.mix, armF: 0.9 * p.mix, head: -0.1 * p.mix })
@@ -239,6 +239,7 @@ export class BlockPerformer implements Performer {
   }
   arm() {}
   holding() {}
+  sway() {}
   tint() {}
   point(at: 'head' | 'neck' | 'chest' | 'waist' | 'arm') {
     const y = { head: 1.55, neck: 1.35, chest: 1.1, waist: 0.85, arm: 1.1 }[at]

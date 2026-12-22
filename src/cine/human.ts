@@ -84,7 +84,7 @@ function yawToX(get: (n: string) => THREE.Object3D | undefined, foot: string[], 
 }
 
 const CLIP: Record<Act, string> = {
-  guard: 'Sword_Idle', walk: 'Walk_Loop', slashA: 'Sword_Regular_A', slashB: 'Sword_Regular_B', slashC: 'Sword_Regular_C', heavy: 'Sword_Attack', thrust: 'Punch_Cross', shove: 'Melee_Hook',
+  guard: 'Sword_Idle', dazed: 'Idle_Loop', walk: 'Walk_Loop', slashA: 'Sword_Regular_A', slashB: 'Sword_Regular_B', slashC: 'Sword_Regular_C', heavy: 'Sword_Attack', thrust: 'Punch_Cross', shove: 'Melee_Hook',
   block: 'Sword_Block', hurt: 'Hit_Chest', hurtHead: 'Hit_Head', knock: 'Hit_Knockback', roll: 'Roll', die: 'Death01', kneel: 'Fixing_Kneeling',
 }
 /** The bone each severable part hangs from (the arm goes at the elbow, weapon and all). */
@@ -295,7 +295,7 @@ export class Human implements Performer {
   pose(pose: Pose) {
     const name = CLIP[pose.act], d = this.actions.get(name)!.getClip().duration
     let at: number
-    if (pose.act === 'walk' || pose.act === 'guard') at = pose.p % d
+    if (pose.act === 'walk' || pose.act === 'guard' || pose.act === 'dazed') at = pose.p % d
     else if (pose.act === 'kneel') at = 0.4 // one frame: down on a knee, hands still
     else if (pose.after === undefined) at = pose.p * d
     else {
@@ -303,9 +303,10 @@ export class Human implements Performer {
       at = (pose.after > 0 ? hit + (1 - hit) * pose.after : hit * pose.p) * d
     }
     const w = Math.max(0, Math.min(1, pose.mix))
-    const base = this.actions.get('Sword_Idle')!.getClip().duration
+    const rest = pose.limp ? 'Idle_Loop' : 'Sword_Idle'
+    const base = this.actions.get(rest)!.getClip().duration
     this.aim = pose.aim
-    this.set(pose.act === 'guard' ? [[name, at, 1]] : [['Sword_Idle', (at % base), 1 - w], [name, at, w]])
+    this.set(pose.act === 'guard' || pose.act === 'dazed' ? [[name, at, 1]] : [[rest, (at % base), 1 - w], [name, at, w]])
   }
 
   // The soldiers' poses, for the 2D sprites.
@@ -349,6 +350,24 @@ export class Human implements Performer {
   }
 
   holding(shown: boolean) { this.weapon.visible = shown }
+
+  sway(along: number, across: number) {
+    // Added after posing, and posing starts afresh each time, so it never piles up.
+    this.root.updateMatrixWorld(true)
+    for (const [name, share] of [['Spine', 0.8], ['Spine2', 0.5], ['Neck', 0.9], ['Head', 0.9]] as const) {
+      const bone = this.bone(name)
+      if (!bone) continue
+      // The head trails the body and hangs forward.
+      const nod = name === 'Head' ? 0.5 : name === 'Neck' ? 0.2 : 0
+      const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(across * share, 0, -along * share))
+      if (nod) turn.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -nod * Math.sign(this.forward())))
+      bone.quaternion.copy(wquat(bone.parent!).invert().multiply(turn.multiply(wquat(bone))))
+      bone.updateWorldMatrix(false, true)
+    }
+  }
+
+  /** +1 if facing +X, -1 if turned round. */
+  private forward() { return new THREE.Vector3(1, 0, 0).applyQuaternion(wquat(this.root)).x }
 
   tint(color: number, amount: number) {
     if (!this.shades) {

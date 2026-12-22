@@ -34,6 +34,12 @@ export const yourTurn = (threat = 0): Recipe => (c) => {
   }
 }
 
+/** Two war drums and a low swell: the board is about to open into the fight. */
+export const kingsMeet: Recipe = (c) => {
+  for (const [at, gain] of [[0, 1], [0.42, 0.75], [0.62, 0.9]] as const) tone(c, { f0: 110, f1: 38, at, dur: 0.45, gain })
+  tone(c, { type: 'sawtooth', f0: 55, f1: 82, at: 0.1, dur: 1.6, gain: 0.12, a: 0.5 })
+}
+
 /** A carved piece cracking, then its rubble landing. */
 export const crumble: Recipe = (c) => {
   for (const [at, g] of [[0, 1], [0.09, 0.6], [0.17, 0.8]] as const) {

@@ -1,32 +1,38 @@
-// The duel: the two kings trade a random set of exchanges, then one dies. Pure data and maths (no
-// renderer). White is always on the left and Black on the right, so you know who is who.
+// The end scene: the beaten king sways, dazed; the winner draws a weapon and finishes them. Pure
+// data and maths (no renderer). White is always on the left and Black on the right.
 //
 // Two clocks. `t` is real playback time. `world` is time inside the scene: it slows for slow motion
 // and STOPS during the freeze, while the camera keeps moving on `t`. Everything in the scene is a
-// function of `world`; only the camera uses `t`.
+// function of `world` (and of `idle`, time spent waiting for a tap); only the camera uses `t`.
 import type { Color } from '../core/types'
 
 import { finisher, type FinisherDef, type FinisherId } from './finishers'
 export { FINISHERS, finisher } from './finishers'
 export type Finisher = FinisherId
 
-/** 'duel' = fight then kill; 'execution' = the loser gave up; 'draw' = fight, and nobody dies. */
+/** 'duel' = a finisher; 'execution' = the loser gave up and kneels for it; 'draw' = both collapse. */
 export type Mode = 'duel' | 'execution' | 'draw'
-export interface DuelPlan { mode: Mode; winner: Color; finisher: Finisher; dominance: number; seed: number }
+export interface DuelPlan {
+  mode: Mode; winner: Color; finisher: Finisher; dominance: number; seed: number
+  /** Share of each side's army still standing, 0..1: where the health bars start. */
+  left?: Record<Color, number>
+}
 
 export type Strike = 'slashA' | 'slashB' | 'slashC' | 'heavy' | 'thrust' | 'shove'
-export type Act = Strike | 'guard' | 'walk' | 'block' | 'hurt' | 'hurtHead' | 'knock' | 'roll' | 'die' | 'kneel'
+export type Act = Strike | 'guard' | 'dazed' | 'hurt' | 'hurtHead' | 'die' | 'kneel' | 'walk' | 'block' | 'knock' | 'roll'
 
 export interface Pose {
   act: Act
-  /** Seconds for the looping acts (guard, walk); 0..1 otherwise. For a strike: the wind-up, 1 = contact. */
+  /** Seconds for the looping acts (guard, dazed); 0..1 otherwise. For a strike: the wind-up, 1 = contact. */
   p: number
   /** Strikes only: follow-through after contact, 0..1. */
   after?: number
-  /** How much of `act` over the guard stance, 0..1. */
+  /** How much of `act` over the base stance, 0..1. */
   mix: number
   /** Point the weapon this way (forward, up) instead of letting the hand decide: thrusts. */
   aim?: [number, number]
+  /** Start from slack arms, not the sword guard. */
+  limp?: boolean
 }
 export interface Actor {
   /** Neutral position along the line of the fight. */
@@ -36,20 +42,20 @@ export interface Actor {
   lift: number
   lean: number
   pose: Pose
+  /** Upper body and head rolling about: along the line of the fight, and across it (radians). */
+  sway?: [number, number]
+  /** Nothing in the hand: dazed, or not yet drawn. */
+  empty?: boolean
 }
 
-export type ExchangeKind = 'clash' | 'hit' | 'dodge' | 'counter' | 'lock' | 'shove'
-export interface Exchange { kind: ExchangeKind; by: Color; strike: Strike; reply: Strike; from: number; length: number; centre: number; next: number }
-
-export type CueKind = 'step' | 'swing' | 'clang' | 'hit' | 'thud' | 'fall' | 'riser' | 'victory' | 'sever' | 'crush' | 'stab' | 'blast' | 'gun' | 'bow' | 'saw' | 'fire' | 'beam' | 'ice' | 'zap' | 'void' | 'chain' | 'hum'
+export type CueKind = 'clang' | 'swing' | 'thud' | 'fall' | 'riser' | 'victory' | 'sever' | 'crush' | 'stab' | 'blast' | 'gun' | 'bow' | 'saw' | 'fire' | 'beam' | 'ice' | 'zap' | 'void' | 'chain' | 'hum'
 /** Something that happens at a moment of scene time: a sound, and perhaps sparks or blood on `on`. */
 export interface Cue { world: number; t: number; kind: CueKind; by?: Color; on?: Color }
 
 export interface Duel {
   plan: DuelPlan
-  exchanges: Exchange[]
-  /** Scene times: walk-in ends, the guard break starts, the finisher starts. */
-  intro: number; breakAt: number; finishAt: number
+  /** Scene times: the weapon comes out, the finishing move starts. */
+  drawAt: number; finishAt: number
   /** Scene time of the killing blow (the frozen moment). */
   killAt: number
   worldEnd: number
@@ -66,28 +72,14 @@ export const lerp = (a: number, b: number, u: number) => a + (b - a) * u
 export const smooth = (u: number) => u * u * (3 - 2 * u)
 export const ramp = (t: number, a: number, b: number) => clamp01((t - a) / (b - a))
 
-const INTRO = 1400, BREAK = 1700, FINISH = 3800, OUTRO = 1200
-const CONTACT = 850 // within an exchange
+const DAZE = 1800, DRAW = 900, FINISH = 3800, OUTRO = 600
 const KILL = 1400 // within the finisher
 export const FREEZE_MS = 1000
-/** Real time the trading of blows takes, however many scene seconds it holds: a full duel runs about 15 s. */
-const FIGHT_REAL = 7300
-const LENGTH: Record<ExchangeKind, number> = { clash: 1500, hit: 1600, dodge: 1500, counter: 2100, lock: 2100, shove: 1500 }
-const STRIKES: Strike[] = ['slashA', 'slashB', 'slashC', 'heavy']
-const ARENA = 1.4
+/** A dazed king has almost nothing left. */
+const SLIVER = 0.08
 
-function mulberry(seed: number) {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let x = Math.imul(s ^ (s >>> 15), 1 | s)
-    x ^= x + Math.imul(x ^ (x >>> 7), 61 | x)
-    return ((x ^ (x >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-/** Does the loser die on their knees? Otherwise on their feet. */
-export const kneels = (plan: DuelPlan) => plan.mode === 'draw' || plan.mode === 'execution' || !!finisher(plan.finisher).kneel
+/** Does the loser die on their knees? Only one who gave up, or a finisher that asks for it. */
+export const kneels = (plan: DuelPlan) => plan.mode === 'execution' || !!finisher(plan.finisher).kneel
 
 /** Does the winner stand off for this one? */
 export const ranged = (def: FinisherDef) => def.move === 'shoot' || def.move === 'throw' || def.move === 'cast'
@@ -96,66 +88,17 @@ const lead = (def: FinisherDef) => (def.shot === 'weapon' ? 420 : def.shot === '
 export const fireAt = (d: Pick<Duel, 'plan' | 'killAt'>) => d.killAt - lead(finisher(d.plan.finisher))
 export const landsAt = (d: Pick<Duel, 'plan' | 'killAt'>) => d.killAt + (finisher(d.plan.finisher).shot ? 40 : 0)
 
-function choose(plan: DuelPlan, rnd: () => number): { kind: ExchangeKind; by: Color }[] {
-  if (plan.mode === 'execution') return []
-  const pick = <T>(list: T[]) => list[Math.floor(rnd() * list.length)]!
-  const winner = plan.winner, loser = other(winner)
-  // A runaway game gives a one-sided duel; a close one trades evenly.
-  const share = plan.mode === 'draw' ? 0.5 : 0.5 + 0.4 * clamp01(plan.dominance)
-  const side = () => (rnd() < share ? winner : loser)
-  const count = 6
-  const list: { kind: ExchangeKind; by: Color }[] = [{ kind: 'clash', by: side() }]
-  const bag: ExchangeKind[] = ['clash', 'hit', 'dodge', 'counter', 'lock', 'shove']
-  while (list.length < count) {
-    const kind = pick(bag.filter((k) => k !== list[list.length - 1]!.kind))
-    list.push({ kind, by: side() })
-  }
-  // The loser always lands one good blow, so it reads as a fight.
-  list[1 + Math.floor(rnd() * (count - 1))] = { kind: 'hit', by: loser }
-  return list
-}
-
 export function buildDuel(plan: DuelPlan): Duel {
-  const rnd = mulberry(plan.seed)
-  let at = INTRO, centre = 0
-  const exchanges: Exchange[] = choose(plan, rnd).map(({ kind, by }) => {
-    const strike = STRIKES[Math.floor(rnd() * STRIKES.length)]!, reply = STRIKES[Math.floor(rnd() * STRIKES.length)]!
-    // Whoever comes off worse gives ground; near the edge of the arena the fight drifts back.
-    const loses: Color | null = kind === 'lock' ? null : kind === 'counter' ? by : other(by)
-    let next = centre + (loses ? sign(loses) * (0.3 + rnd() * 0.45) : 0)
-    if (Math.abs(next) > ARENA) next = centre * 0.4
-    const e = { kind, by, strike: kind === 'shove' ? ('shove' as Strike) : strike, reply, from: at, length: LENGTH[kind], centre, next }
-    at += e.length
-    centre = next
-    return e
-  })
-  const breakAt = at
-  const finishAt = breakAt + BREAK
-  const killAt = finishAt + KILL
-  const worldEnd = plan.mode === 'draw' ? finishAt + 1200 : finishAt + FINISH + OUTRO
-  const duel: Duel = { plan, exchanges, intro: INTRO, breakAt, finishAt, killAt, worldEnd, duration: 0, cues: [], health: { w: [], b: [] } }
+  const drawAt = DAZE, finishAt = DAZE + DRAW, killAt = finishAt + KILL
+  const worldEnd = plan.mode === 'draw' ? finishAt + 1900 : finishAt + FINISH + OUTRO
+  const duel: Duel = { plan, drawAt, finishAt, killAt, worldEnd, duration: 0, cues: [], health: { w: [], b: [] } }
   duel.duration = realAt(duel, worldEnd)
 
   const cue = (world: number, kind: CueKind, by?: Color, on?: Color) => duel.cues.push({ world, t: realAt(duel, world), kind, by, on })
-  for (let w = 100; w < INTRO - 500; w += 520) cue(w, 'step')
-  for (const e of exchanges) {
-    const def = other(e.by), t = e.from
-    cue(t + 420, 'swing', e.by)
-    if (e.kind === 'hit') { cue(t + CONTACT, 'hit', e.by, def); cue(t + CONTACT + 260, 'thud') }
-    else if (e.kind === 'dodge') cue(t + CONTACT, 'step')
-    else if (e.kind === 'shove') { cue(t + CONTACT, 'thud', e.by, def); cue(t + CONTACT + 380, 'step') }
-    else cue(t + CONTACT, 'clang', e.by, def)
-    if (e.kind === 'lock') { cue(t + 1150, 'clang', e.by); cue(t + 1500, 'clang', def); cue(t + 1620, 'thud') }
-    if (e.kind === 'counter') { cue(t + 1150, 'swing', def); cue(t + 1500, 'hit', def, e.by) }
-  }
   const winner = plan.winner, loser = other(winner)
-  if (plan.mode === 'draw') cue(finishAt + 500, 'fall')
+  if (plan.mode === 'draw') cue(drawAt + 700, 'fall')
   else {
-    if (plan.mode === 'duel') {
-      cue(breakAt + 420, 'swing', winner)
-      cue(breakAt + CONTACT, 'hit', winner, loser)
-    }
-    if (kneels(plan)) cue(breakAt + 1450, 'thud')
+    cue(drawAt + 250, 'clang', winner) // the weapon catches the light
     cue(finishAt + 200, 'riser')
     const def = finisher(plan.finisher), fire = fireAt(duel), lands = landsAt(duel)
     if (def.move === 'disarm') cue(finishAt + 650, 'sever', winner, loser)
@@ -173,24 +116,18 @@ export function buildDuel(plan: DuelPlan): Duel {
   return duel
 }
 
-/** Every blow takes a bite. The sizes are scaled so the fight ends where the story needs it to. */
+/** The bars open on what is left of each army; the beaten side is down to a sliver. */
 function healthOf(d: Duel): Duel['health'] {
   const { plan } = d
   const out: Duel['health'] = { w: [], b: [] }
   for (const c of ['w', 'b'] as const) {
-    const wins = plan.mode !== 'draw' && c === plan.winner
-    // What is left when the blows stop (the loser's last sliver goes with the finisher).
-    const end = plan.mode === 'execution' ? 1 : plan.mode === 'draw' ? 0.2 : wins ? 0.3 + 0.4 * clamp01(plan.dominance) : 0.14
-    const blows = d.cues.filter((q) => q.on === c && q.world < d.finishAt && (q.kind === 'hit' || q.kind === 'thud' || q.kind === 'clang'))
-      .sort((a, b) => a.world - b.world).map((q) => ({ world: q.world, size: q.kind === 'hit' ? 1 : q.kind === 'thud' ? 0.6 : 0.2 }))
-    if (!blows.length && end < 1) blows.push({ world: d.breakAt, size: 1 })
-    const total = blows.reduce((n, b) => n + b.size, 0)
-    let left = 1
-    for (const b of blows) out[c].push({ world: b.world, left: (left -= ((1 - end) * b.size) / total) })
-    if (plan.mode !== 'draw' && !wins) {
-      if (plan.finisher === 'disarm') out[c].push({ world: d.finishAt + 650, left: left / 2 })
-      out[c].push({ world: d.killAt, left: 0 })
-    }
+    const army = plan.left?.[c] ?? 0.6
+    const beaten = plan.mode !== 'draw' && c !== plan.winner
+    const start = beaten ? SLIVER : Math.max(0.25, army)
+    out[c].push({ world: 0, left: start })
+    if (!beaten) continue
+    if (plan.finisher === 'disarm') out[c].push({ world: d.finishAt + 650, left: start / 2 })
+    out[c].push({ world: d.killAt, left: 0 })
   }
   return out
 }
@@ -198,11 +135,9 @@ function healthOf(d: Duel): Duel['health'] {
 export const healthAt = (d: Duel, c: Color, w: number) => d.health[c].reduce((left, h) => (h.world <= w ? h.left : left), 1)
 
 /** [scene-time length, playback rate]; a rate of 0 is the freeze, whose first figure is real time. */
-function segments(d: Pick<Duel, 'plan' | 'exchanges' | 'intro' | 'finishAt' | 'killAt' | 'worldEnd'>): [number, number][] {
-  const fight = d.exchanges.length ? (d.finishAt - d.intro) / FIGHT_REAL : 1.2
-  const open: [number, number][] = [[d.intro, 1.2], [d.finishAt - d.intro, fight]]
-  if (d.plan.mode === 'draw') return [...open, [d.worldEnd - d.finishAt, 0.8]]
-  return [...open, [KILL - 350, 1.2], [350, 1.6], [FREEZE_MS, 0], [500, 1], [d.worldEnd - d.killAt - 500, 0.8]]
+function segments(d: Pick<Duel, 'plan' | 'finishAt' | 'killAt' | 'worldEnd'>): [number, number][] {
+  if (d.plan.mode === 'draw') return [[d.worldEnd, 1]]
+  return [[d.finishAt, 1], [KILL - 350, 1.2], [350, 1.6], [FREEZE_MS, 0], [500, 1], [d.worldEnd - d.killAt - 500, 0.9]]
 }
 
 export function worldAt(d: Duel, t: number) {
@@ -227,6 +162,7 @@ export function realAt(d: Duel, w: number) {
   return t
 }
 
+
 const guard = (w: number, offset = 0): Pose => ({ act: 'guard', p: (w + offset) / 1000, mix: 1 })
 const actor = (x: number, pose: Pose): Actor => ({ x, lunge: 0, lift: 0, lean: 0, pose })
 const strike = (act: Strike, u: number, from: number, hit: number, done: number): Pose =>
@@ -235,71 +171,46 @@ const react = (act: Act, u: number, from: number, to: number, reach = 1): Pose =
 const closeIn = (u: number, from: number, hit: number, hold: number, done: number) => smooth(ramp(u, from, hit)) * (1 - smooth(ramp(u, hold, done)))
 const NEUTRAL = 0.9
 
-/** Both kings at scene time `w`. */
-export function actorsAt(d: Duel, w: number): Record<Color, Actor> {
-  const { plan } = d
-  const out = {} as Record<Color, Actor>
-  if (w < d.intro) {
-    const u = smooth(ramp(w, 0, d.intro - 500))
-    for (const c of ['w', 'b'] as const) out[c] = actor(sign(c) * lerp(2.2, NEUTRAL, u), u < 1 ? { act: 'walk', p: w / 1000 + (c === 'b' ? 0.5 : 0), mix: 1 } : guard(w, c === 'b' ? 600 : 0))
-    return out
-  }
-  const e = d.exchanges.find((x) => w >= x.from && w < x.from + x.length)
-  if (e) {
-    const u = w - e.from, def = other(e.by)
-    const slide = smooth(ramp(u, CONTACT, e.length))
-    const centre = lerp(e.centre, e.next, slide)
-    const a = actor(centre + sign(e.by) * NEUTRAL, guard(w)), b = actor(centre + sign(def) * NEUTRAL, guard(w, 600))
-    if (e.kind === 'lock') { // both swing, the weapons bind, they heave apart
-      for (const [who, s] of [[a, e.strike], [b, e.reply]] as const) {
-        who.pose = strike(s, u, 250, CONTACT, 2050)
-        who.pose.after = 0.25 * ramp(u, 1550, 1900)
-        who.lunge = 0.55 * closeIn(u, 250, CONTACT, 1550, 1950)
-      }
-    } else {
-      a.pose = strike(e.strike, u, 250, CONTACT, 1400)
-      a.lunge = closeIn(u, 200, CONTACT, 1000, e.kind === 'counter' ? 1500 : e.length - 50)
-      if (e.kind === 'hit') b.pose = react('hurt', u, CONTACT, CONTACT + 650)
-      else if (e.kind === 'shove') b.pose = react('knock', u, CONTACT, e.length)
-      else if (e.kind === 'dodge') {
-        b.pose = react('roll', u, 420, 1400)
-        b.x += sign(def) * 0.75 * smooth(ramp(u, 430, CONTACT)) * (1 - smooth(ramp(u, 1050, e.length)))
-      } else b.pose = { act: 'block', p: 0.45 * smooth(ramp(u, 450, CONTACT)), mix: ramp(u, 450, 650) * (1 - ramp(u, 1050, 1250)) }
-      if (e.kind === 'counter' && u >= 1050) { // blocked, then straight back at them
-        b.pose = strike(e.reply, u, 1050, 1500, 2050)
-        b.lunge = closeIn(u, 1050, 1500, 1650, 2080)
-        if (u >= 1500) { a.pose = react('hurt', u, 1500, 2100); a.lunge = 1 - smooth(ramp(u, 1500, 2050)) }
-      }
-    }
-    out[e.by] = a
-    out[def] = b
-    return out
-  }
-  return finishing(d, w)
+/** Out on their feet: rocking in loose, uneven circles, the odd stumble. Never quite repeats. */
+function daze(x: number, time: number, strength: number, knees: boolean, phase: number): Actor {
+  const t = time / 1000 + phase
+  const along = (Math.sin(t * 2.3) * 0.3 + Math.sin(t * 3.7 + 1) * 0.11) * strength
+  const across = (Math.cos(t * 1.9) * 0.26 + Math.sin(t * 4.3) * 0.07) * strength
+  const a = actor(x + Math.sin(t * 1.6) * 0.14 * strength * (knees ? 0 : 1),
+    knees ? { act: 'kneel', p: 0, mix: 1 } : { act: 'dazed', p: t, mix: 1, limp: true })
+  a.sway = [along, across]
+  a.lean = knees ? 0 : along * 0.35
+  a.empty = true
+  return a
 }
 
-function finishing(d: Duel, w: number): Record<Color, Actor> {
+/** Both kings at scene time `w`; `idle` is time spent waiting for the tap, during which the dazed still sway. */
+export function actorsAt(d: Duel, w: number, idle = 0): Record<Color, Actor> {
   const { plan } = d
   const winner = plan.winner, loser = other(winner)
-  const centre = d.exchanges.length ? d.exchanges[d.exchanges.length - 1]!.next : 0
-  const a = actor(centre + sign(winner) * NEUTRAL, guard(w)), b = actor(centre + sign(loser) * NEUTRAL, guard(w, 600))
-  const u = w - d.breakAt, k = w - d.finishAt
-  if (plan.mode === 'draw') { // spent: both go down to one knee
-    const down = smooth(ramp(u, 100, 1300))
-    a.pose = { act: 'kneel', p: 0, mix: down }
-    b.pose = { act: 'kneel', p: 0, mix: down }
-  } else if (k < 0) { // the guard breaks
-    if (plan.mode === 'duel') {
-      a.pose = strike('heavy', u, 250, CONTACT, 1500)
-      a.lunge = closeIn(u, 200, CONTACT, 1050, 1650)
+  if (plan.mode === 'draw') { // both finished: they sway, then go down together
+    const out = {} as Record<Color, Actor>
+    const fall = smooth(ramp(w, d.drawAt, d.drawAt + 1700))
+    for (const c of ['w', 'b'] as const) {
+      const a = daze(sign(c) * NEUTRAL, w + idle, 1 - fall, false, c === 'w' ? 0 : 2.1)
+      if (fall > 0) a.pose = { act: 'die', p: fall, mix: ramp(w, d.drawAt, d.drawAt + 300), limp: true }
+      out[c] = a
     }
-    const hit = plan.mode === 'duel' && u < CONTACT + 500 ? react('knock', u, CONTACT, CONTACT + 700) : null
-    b.pose = hit ?? (kneels(plan) ? { act: 'kneel', p: 0, mix: smooth(ramp(u, 1050, 1600)) } : react('hurt', u, 1300, 2600, 0.5))
+    return out
+  }
+  const k = w - d.finishAt
+  const a = actor(sign(winner) * NEUTRAL, guard(w + idle))
+  // The sway settles as the blow comes in, so there is something to aim at.
+  const b = daze(sign(loser) * NEUTRAL, w + idle, 1 - 0.9 * smooth(ramp(k, 300, 900)), kneels(plan), 0.7)
+  if (w < d.finishAt) {
+    const u = w - d.drawAt
+    a.empty = u < 0
+    if (u >= 0) a.pose = { act: 'heavy', p: 0.4 * smooth(ramp(u, 0, 450)), mix: ramp(u, 0, 250) * (1 - ramp(u, DRAW - 150, DRAW)), aim: [0.25, 1] }
   } else {
     const def = finisher(plan.finisher)
     const dies = smooth(ramp(k, KILL + 700, KILL + 2300))
-    const stance: Pose = kneels(plan) ? { act: 'kneel', p: 0, mix: 1 } : { act: 'hurt', p: 0.35, mix: 0.8 }
-    b.pose = dies > 0 ? { act: 'die', p: dies, mix: ramp(k, KILL + 700, KILL + 1000) } : stance
+    const stance = b.pose
+    b.pose = dies > 0 ? { act: 'die', p: dies, mix: ramp(k, KILL + 700, KILL + 1000), limp: !kneels(plan) } : stance
     const thrust = () => {
       const out = smooth(ramp(k, KILL + 1400, KILL + 1800))
       const rise = def.move === 'impale' ? smooth(ramp(k, KILL + 100, KILL + 900)) * (1 - smooth(ramp(k, KILL + 1300, KILL + 1600))) : 0
@@ -335,31 +246,22 @@ function finishing(d: Duel, w: number): Record<Color, Actor> {
 export type Vec3 = [number, number, number]
 export interface Shot { pos: Vec3; look: Vec3; frozen: boolean; title: boolean }
 
-const ANGLES = [ // swing round the fight (radians, 0 = side on), height, distance
-  [0, 1.15, 4.6], [-0.45, 0.6, 4.1], [0.5, 1.7, 4.4], [-0.2, 2.5, 4.3], [0.3, 0.45, 3.9],
-]
-
 /** The camera at real time `t`. */
-export function cameraAt(d: Duel, t: number): Shot {
+export function cameraAt(d: Duel, t: number, idle = 0): Shot {
   const w = worldAt(d, t)
-  const a = actorsAt(d, w)
+  const a = actorsAt(d, w, idle)
   const mid = (a.w.x + a.b.x) / 2
   const draw = d.plan.mode === 'draw'
-  const title = draw ? w > d.finishAt : w >= d.finishAt + FINISH - 300
+  const title = draw ? w > d.drawAt + 1200 : w >= d.finishAt + FINISH - 300
   // An impaled king is held off the ground: tilt up to keep the head in frame.
-  const raise = d.plan.mode !== 'draw' && finisher(d.plan.finisher).move === 'impale' ? 0.25 * ramp(w, d.killAt, d.killAt + 600) * (1 - ramp(w, d.killAt + 1300, d.killAt + 1900)) : 0
+  const raise = !draw && finisher(d.plan.finisher).move === 'impale' ? 0.25 * ramp(w, d.killAt, d.killAt + 600) * (1 - ramp(w, d.killAt + 1300, d.killAt + 1900)) : 0
   const at = (angle: number, height: number, r: number, cx: number, lookY = 1, frozen = false): Shot =>
     ({ pos: [cx + Math.sin(angle) * r, height + raise, Math.cos(angle) * (r + raise * 2)], look: [cx, lookY + raise, 0], frozen, title })
-  if (w < d.intro) { const u = smooth(ramp(w, 0, d.intro)); return at(lerp(-0.7, 0, u), lerp(0.4, 1.15, u), lerp(5.6, 4.6, u), 0) }
-  const i = d.exchanges.findIndex((x) => w >= x.from && w < x.from + x.length)
-  if (i >= 0) { // a new set-up for each exchange, creeping in
-    const e = d.exchanges[i]!, [angle, height, r] = ANGLES[i % ANGLES.length]!
-    return at(angle! * (e.by === 'w' ? 1 : -1), height!, r! - 0.5 * ((w - e.from) / e.length), mid)
-  }
-  if (draw) { const u = smooth(ramp(w, d.breakAt, d.worldEnd)); return at(lerp(0, 0.6, u), lerp(1.2, 2.4, u), lerp(4.2, 5, u), mid, 0.7) }
+  if (draw) { const u = smooth(ramp(w, 0, d.worldEnd)); return at(lerp(-0.2, 0.5, u), lerp(1.1, 2.3, u), lerp(4.2, 5, u), mid, lerp(1, 0.6, u)) }
   const loser = other(d.plan.winner), victim = a[loser].x
   const near = sign(loser) * 0.5 // favour the loser's side
-  if (w < d.finishAt) return at(near * 0.5, 0.9, 4, mid)
+  if (w < d.drawAt) { const u = smooth(ramp(w, 0, d.drawAt)); return at(lerp(-near * 0.6, near * 0.3, u), 1.15, lerp(4.4, 3.5, u), lerp(mid, victim, 0.45), 1.05) }
+  if (w < d.finishAt) { const u = smooth(ramp(w, d.drawAt, d.finishAt)); return at(-near * lerp(1.1, 0.8, u), lerp(0.8, 1.1, u), 3.5, lerp(mid, a[d.plan.winner].x, 0.5), 1.15) }
   const far = ranged(finisher(d.plan.finisher)) // keep both in frame when the shot crosses the gap
   const freezeFrom = realAt(d, d.killAt)
   if (t >= freezeFrom && t < freezeFrom + FREEZE_MS) {

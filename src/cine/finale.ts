@@ -9,7 +9,13 @@ import type { CineSpec } from './stage'
 export { playCinematic } from './stage'
 export { loadHumans } from './human'
 
-type Opts = Pick<CineSpec, 'gore' | 'volume'>
+type Opts = Pick<CineSpec, 'gore' | 'volume'> & {
+  /** Sides played at this screen. */
+  local?: Color[]
+  board: CineSpec['board']
+  orientation: Color
+  stats?: CineSpec['stats']
+}
 
 const VALUE: Record<PieceRef['type'], number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 }
 const SEEN_KEY = 'bc:finishers'
@@ -37,7 +43,15 @@ function spec(roster: Roster, o: Opts, winner: Color, mode: Mode, finisher: Fini
     white: appearanceOf(king('w'), 'k', 'w'), black: appearanceOf(king('b'), 'k', 'b'),
     names: { w: king('w')?.name ?? 'The king', b: king('b')?.name ?? 'The king' },
     title, line, gore: o.gore, volume: o.volume,
+    tap: mode !== 'draw' && !!o.local?.includes(winner),
+    board: o.board, orientation: o.orientation, stats: o.stats,
   }
+}
+
+/** How much of each army is still on the board. */
+function remaining(board: readonly PieceRef[]): Record<Color, number> {
+  const of = (c: Color) => board.reduce((n, p) => n + (p.color === c ? VALUE[p.type] : 0), 0) / 39
+  return { w: Math.min(1, of('w')), b: Math.min(1, of('b')) }
 }
 
 /** The end-of-game duel, or undefined if the game is not over. */
@@ -46,13 +60,14 @@ export function specForGame(log: readonly GameEvent[], roster: Roster, o: Opts):
   if (end?.kind !== 'gameover') return undefined
   const { result, reason, boardAfter } = end as GameOverEvent
   const names = (c: Color) => roster.characters[c === 'w' ? 'w-e1' : 'b-e8']?.name ?? colour(c)
-  if (result === 'draw') return spec(roster, o, 'w', 'draw', 'behead', 0, reason === 'stalemate' ? 'Stalemate' : 'Draw', 'Neither king can finish it')
+  const left = remaining(Object.values(boardAfter))
+  if (result === 'draw') return { ...spec(roster, o, 'w', 'draw', 'behead', 0, reason === 'stalemate' ? 'Stalemate' : 'Draw', 'Neither king can finish it'), left }
   const winner: Color = result
   // A king who gave up is not fought, only dealt with.
   const mode: Mode = reason === 'resignation' ? 'execution' : 'duel'
   const finisher = nextFinisher()
   const how = reason === 'resignation' ? `${names(other(winner))} yields` : reason === 'time' ? `${names(other(winner))} runs out of time` : 'Checkmate'
-  return spec(roster, o, winner, mode, finisher, dominance(Object.values(boardAfter), winner), byId(finisher).title, how)
+  return { ...spec(roster, o, winner, mode, finisher, dominance(Object.values(boardAfter), winner), byId(finisher).title, how), left }
 }
 
 /** For judging the look without finishing a game: walks through every finisher, alternating winners. */
@@ -61,5 +76,5 @@ export function specForPreview(roster: Roster, o: Opts): CineSpec {
   localStorage.setItem('bc:preview', String(n + 1))
   const winner: Color = n % 2 ? 'b' : 'w'
   const f = FINISHERS[n % FINISHERS.length]!
-  return spec(roster, o, winner, 'duel', f.id, Math.random(), f.title, 'Preview')
+  return spec(roster, { ...o, local: [winner] }, winner, 'duel', f.id, Math.random(), f.title, 'Preview') // the preview waits for a tap too
 }
