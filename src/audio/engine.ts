@@ -151,6 +151,8 @@ export class Sfx {
   pitch = 1 // set by gore style
   level = 1 // set by gore style (Off plays quieter)
   private ac?: AudioContext
+  /** The unlocked context (if any), so one-off pre-rendered tracks can play through it. */
+  get context() { return this.ac }
   private master?: GainNode
   private chain?: { input: GainNode }
   private noiseBufs?: { white: AudioBuffer; brown: AudioBuffer }

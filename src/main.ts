@@ -4,7 +4,7 @@ import { Strips } from './ui/strips'
 import { GAME_NAME } from './config'
 import { Game } from './core/game'
 import type { Seat } from './core/game'
-import type { Color, MoveMsg, Transport } from './core/types'
+import type { Color, MoveMsg, PlyEvent, Transport } from './core/types'
 import { AITransport } from './transport/ai'
 import { createWorkerEngine } from './transport/workerEngine'
 import { WebSocketTransport } from './transport/websocket'
@@ -25,6 +25,24 @@ $('title').textContent = GAME_NAME
 // One shared search worker for all games; warm it so the first real move is not a cold start.
 const engine = createWorkerEngine()
 void engine('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 1)
+
+// ---- 3D finishing scene (trial): lazy-loaded, plays after a checkmate and before the cheers ----
+let mateEv: PlyEvent | undefined
+const loadCine = () => import('./cine/finale')
+const cineOpts = () => ({
+  gore: $<HTMLSelectElement>('gore').value as GoreLevel,
+  pack: $<HTMLSelectElement>('pack').value as WeaponPack,
+  volume: $<HTMLInputElement>('sound').checked ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
+})
+async function playScene(kind: 'mate' | 'preview') {
+  if (!game) return
+  const c = await loadCine()
+  if (kind === 'mate' && !mateEv) return
+  const spec = kind === 'mate' ? c.specForMate(mateEv!, game.roster, cineOpts()) : c.specForPreview(game.roster, cineOpts())
+  sfx.unlock()
+  music.duck(12000)
+  await c.playCinematic(spec, sfx.context)
+}
 
 const addMove = (san: string, captured: boolean) => {
   const li = document.createElement('li')
@@ -66,7 +84,7 @@ function applySettings(p: StyledPresenter) {
   p.gore = $<HTMLSelectElement>('gore').value as GoreLevel
   p.pack = $<HTMLSelectElement>('pack').value as WeaponPack
   p.alwaysSkip = $<HTMLInputElement>('skipall').checked
-  p.onPly = (ev) => { addMove(ev.san, !!ev.captured); strips.ply(ev); music.update(moodOf(ev)) } // soundtrack follows who is winning + how close the end is
+  p.onPly = (ev) => { if (ev.mate) { mateEv = ev; if ($<HTMLInputElement>('cine').checked) void loadCine() } addMove(ev.san, !!ev.captured); strips.ply(ev); music.update(moodOf(ev)) } // soundtrack follows who is winning + how close the end is
   p.onCue = (id) => {
     if (id === 'stop') sfx.stop()
     else if (id.startsWith('gameover:')) {
@@ -74,7 +92,10 @@ function applySettings(p: StyledPresenter) {
       const [, res, wn, bn] = id.split(':') as [string, 'w' | 'b' | 'draw', string, string]
       const w = Number(wn) || 0, b = Number(bn) || 0
       strips.over(res)
-      music.end(res, res === 'w' ? { winners: w, losers: b } : res === 'b' ? { winners: b, losers: w } : { winners: w, losers: b })
+      const end = () => music.end(res, res === 'w' ? { winners: w, losers: b } : res === 'b' ? { winners: b, losers: w } : { winners: w, losers: b })
+      // The 3D scene (if on) goes first; the crowd and fanfare land when the viewer comes back to the board.
+      if (mateEv && $<HTMLInputElement>('cine').checked && !$<HTMLInputElement>('skipall').checked) void playScene('mate').catch((e) => console.error(e)).finally(end)
+      else end()
     }
     else { sfx.play(id); if (id.startsWith('atk:')) music.duck(1500) }
   }
@@ -126,6 +147,7 @@ async function newGame() {
   const view = presenter!
   $('moves').innerHTML = ''
   view.clearDecals()
+  mateEv = undefined
   net('')
 
   const mode = $<HTMLSelectElement>('mode').value
@@ -180,6 +202,7 @@ async function newGame() {
 }
 
 $('new').addEventListener('click', newGame)
+$('cinepreview').addEventListener('click', () => void playScene('preview').catch((e) => console.error(e)))
 $<HTMLSelectElement>('mode').addEventListener('change', (e) => {
   $('roomlbl').hidden = (e.target as HTMLSelectElement).value !== 'online'
 })
