@@ -2,10 +2,11 @@
 // screen. The fight line runs along x (White's end to the left), and the board is slid so the beaten
 // king's square is where the beaten king stands.
 import * as THREE from 'three'
+import { boardColors } from '../ui/theme'
 import type { BoardState, Color, PieceType, Square } from '../core/types'
 
 export const FOV = 40
-const LIGHT = 0xcdb99a, DARK = 0x7a5a44, IVORY = 0xf4ead4, EBONY = 0x271a1f
+const IVORY = 0xf4ead4, EBONY = 0x271a1f
 
 /** Turned-wood outlines: [radius, height] from the foot up, in squares. */
 const PROFILE: Record<PieceType, [number, number][]> = {
@@ -46,6 +47,7 @@ export class Tabletop {
     const kingAt = Object.entries(board).find(([, p]) => p.type === 'k' && p.color === loser)?.[0] ?? (loser === 'w' ? 'e1' : 'e8')
     this.centre.set(loserX, 0, 0).sub(local(kingAt))
 
+    const { light: LIGHT, dark: DARK, frame } = boardColors()
     const tiles = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.08, 1), new THREE.MeshBasicMaterial({ fog: false }), 64)
     const d = new THREE.Object3D()
     for (let i = 0; i < 64; i++) {
@@ -56,7 +58,7 @@ export class Tabletop {
       tiles.setColorAt(i, new THREE.Color((file + rank) % 2 ? LIGHT : DARK))
     }
     this.group.add(tiles)
-    const rim = new THREE.Mesh(new THREE.BoxGeometry(8.3, 0.07, 8.3), new THREE.MeshLambertMaterial({ color: 0x3a1a1f }))
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(8.3, 0.07, 8.3), new THREE.MeshLambertMaterial({ color: frame }))
     rim.position.copy(this.centre).setY(-0.06)
     this.group.add(rim)
 

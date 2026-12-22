@@ -22,6 +22,10 @@
     <div id="strip-bot"></div>
     <div id="settings" class="controls">
       <section>
+        <h2>Your rating</h2>
+        <div id="rating" class="rating"></div>
+      </section>
+      <section>
         <h2>Game</h2>
         <label>Mode
           <select id="mode">
@@ -39,17 +43,23 @@
       </section>
       <section>
         <h2>Look</h2>
+        <label>Appearance
+          <select id="theme" data-ui="segments"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+        </label>
+        <label>Board
+          <select id="board"></select>
+        </label>
         <label>Renderer
           <select id="renderer"><option value="dom">DOM</option><option value="pixi">Pixi (2D tokens)</option><option value="rig">Pixi (2D soldiers)</option></select>
         </label>
         <label>Gore
-          <select id="gore"><option value="full">Full</option><option value="cartoon">Cartoon</option><option value="off">Off</option></select>
+          <select id="gore" data-ui="segments"><option value="full">Full</option><option value="cartoon">Cartoon</option><option value="off">Off</option></select>
         </label>
         <label>Weapons
-          <select id="pack"><option value="real">Historical</option><option value="scifi">Sci-fi</option></select>
+          <select id="pack" data-ui="segments"><option value="real">Historical</option><option value="scifi">Sci-fi</option></select>
         </label>
         <label>Capture speed
-          <select id="tempo"><option value="1">Quick</option><option value="1.5" selected>Normal</option><option value="2.2">Dramatic</option></select>
+          <select id="tempo" data-ui="segments"><option value="1">Quick</option><option value="1.5" selected>Normal</option><option value="2.2">Dramatic</option></select>
         </label>
         <label class="chk"><input type="checkbox" id="skipall" /> Always skip animations</label>
         <label class="chk"><input type="checkbox" id="cine" checked /> 3D duel of the kings at the end</label>

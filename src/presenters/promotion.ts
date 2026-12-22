@@ -39,7 +39,7 @@ export function askPromotion(color: Color, options: PieceType[]): Promise<PieceT
       b.addEventListener('click', () => done(t))
       row.appendChild(b)
     }
-    box.append(title, row)
+    box.append(Object.assign(document.createElement('div'), { className: 'sheet-grip' }), title, row)
     back.appendChild(box)
     back.addEventListener('pointerdown', (e) => { if (e.target === back) done(null) })
     window.addEventListener('keydown', onKey, true)

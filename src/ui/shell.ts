@@ -6,6 +6,9 @@ import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { ZestLayoutThemeProvider, ZestResponsiveLayout } from 'jattac.libs.web.zest-responsive-layout'
 
+import { closeSheet } from './sheet'
+import { closeLobby } from './lobby'
+
 const MOBILE_PX = 768
 
 /** Renders an existing DOM node as the content of a React element. */
@@ -29,6 +32,14 @@ function Shell({ bar, top, game, bottom, settings, moves }: Nodes) {
   // One pane, two faces: opening the other button swaps the content, the same button closes it.
   const [which, setWhich] = useState<Which | null>(null)
   const [last, setLast] = useState<Which>('settings')
+  const read = () => (document.documentElement.dataset.theme === 'light' ? 'light' as const : 'dark' as const)
+  const [theme, setTheme] = useState(read)
+  useEffect(() => {
+    const follow = () => setTheme(read())
+    follow()
+    window.addEventListener('bc:theme', follow)
+    return () => window.removeEventListener('bc:theme', follow)
+  }, [])
   const toggle = (w: Which) => setWhich(cur => { if (cur !== w) setLast(w); return cur === w ? null : w })
   const open = which !== null
   useEffect(() => {
@@ -51,11 +62,17 @@ function Shell({ bar, top, game, bottom, settings, moves }: Nodes) {
   }, [which])
   // Android's Back button (see MainActivity) asks here first: an open pane closes instead of the app.
   useEffect(() => {
-    (window as unknown as { __back?: () => boolean }).__back = () => { if (which === null) return false; setWhich(null); return true }
+    (window as unknown as { __back?: () => boolean }).__back = () => {
+      if (closeSheet()) return true
+      if (document.querySelector('.lobby')) { closeLobby(); return true }
+      if (which === null) return false
+      setWhich(null)
+      return true
+    }
   }, [which])
   const shown = which ?? last // keep the old face while the pane slides out
   return createElement(
-    ZestLayoutThemeProvider, { theme: 'dark' },
+    ZestLayoutThemeProvider, { theme },
     createElement(
       ZestResponsiveLayout,
       {

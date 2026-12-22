@@ -12,13 +12,12 @@ import { appearanceOf } from '../rig/appearance'
 import { attackClip, deathClip, REACTION_CLIPS } from '../rig/clips'
 import type { PixiActor, PixiActorProvider } from '../rig/pixi/paperdoll'
 import { choosePromotion } from './promotion'
+import { boardColors } from '../ui/theme'
 import { checkOn, type Check } from '../core/check'
 
 const S = 100 // logical square size; the whole board is 800x800 and is scaled to fit
 const W = S * 8
 const FILES = 'abcdefgh'
-const LIGHT = 0xcdb99a
-const DARK = 0x7a5a44
 const GLYPH: Record<PieceType, string> = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
 const FONT = "'Segoe UI Symbol', 'Noto Sans Symbols 2', 'Apple Symbols', serif"
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
@@ -250,6 +249,7 @@ export class PixiPresenter implements StyledPresenter {
     this.coords = []
     const flip = this.orientation === 'b'
     const g = new Graphics()
+    const { light: LIGHT, dark: DARK } = boardColors()
     for (let row = 0; row < 8; row++) {
       for (let col = 0; col < 8; col++) {
         const f = flip ? 7 - col : col

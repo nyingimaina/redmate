@@ -1,8 +1,12 @@
 package dev.workingtitle.chess;
 
+import android.graphics.Color;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -11,6 +15,9 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(NearbyPlugin.class);
         super.onCreate(savedInstanceState);
+        // The page picks light or dark; the system bars follow. Registered before the page's next load.
+        getBridge().getWebView().addJavascriptInterface(new Bars(), "bcBars");
+        getBridge().getWebView().reload();
         // Back closes whatever the page has open; only with nothing open does it leave the app.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -24,5 +31,20 @@ public class MainActivity extends BridgeActivity {
                 });
             }
         });
+    }
+
+    private class Bars {
+        @JavascriptInterface
+        public void set(boolean light) {
+            runOnUiThread(() -> {
+                int colour = Color.parseColor(light ? "#f4efe8" : "#12090b"); // --bg in style.css
+                getWindow().setStatusBarColor(colour);
+                getWindow().setNavigationBarColor(colour);
+                getWindow().getDecorView().setBackgroundColor(colour);
+                WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+                c.setAppearanceLightStatusBars(light);
+                c.setAppearanceLightNavigationBars(light);
+            });
+        }
     }
 }

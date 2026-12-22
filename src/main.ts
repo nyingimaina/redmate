@@ -1,4 +1,7 @@
 import './style.css'
+import { applyTheme, BOARDS, type Board, type Mode } from './ui/theme'
+import { dress, sheet } from './ui/sheet'
+import { AI_RATINGS, games, LEVEL_RUNG, NEW_RATING, provisional, rate, type Rating } from './core/rating'
 import { mountShell } from './ui/shell'
 import { Strips } from './ui/strips'
 import { GAME_NAME } from './config'
@@ -47,12 +50,35 @@ const loadForm = (): Form => {
 }
 let rated = false // this game counts toward the adaptive level
 
+// ---- rating against the computer ----
+const RATING_KEY = 'bc:rating'
+const loadRating = (): Rating => {
+  const r = JSON.parse(localStorage.getItem(RATING_KEY) ?? 'null') as Rating | null
+  return r && Number.isFinite(r.value) ? r : NEW_RATING
+}
+let against: number | undefined // the AI's rating, while the game in hand counts
+let ratingLine: [string, string] | undefined // what the last game did, for the result panel
+function showRating() {
+  const r = loadRating()
+  $('rating').innerHTML = `<strong>${r.value}</strong><span>${games(r) ? `${r.wins} won \u00b7 ${r.draws} drawn \u00b7 ${r.losses} lost` : 'Finish a game against the AI to get rated'}</span>${provisional(r) ? '<em>Provisional until 10 games</em>' : ''}`
+}
+showRating()
+
+// ---- appearance ----
+for (const [id, b] of Object.entries(BOARDS)) $<HTMLSelectElement>('board').add(new Option(b.label, id))
+$<HTMLSelectElement>('theme').value = localStorage.getItem('bc:theme') ?? 'system'
+$<HTMLSelectElement>('board').value = localStorage.getItem('bc:board') ?? 'wood'
+const paint = () => applyTheme($<HTMLSelectElement>('theme').value as Mode, $<HTMLSelectElement>('board').value as Board)
+paint()
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint)
+
 // ---- 3D end scene: lazy-loaded, played on the board when a game ends, before the cheers ----
 const loadCine = () => import('./cine/finale')
 /** Fetch the duel's code and models while the game is being played, so the end has less to wait for. */
 const warmCine = () => { if ($<HTMLInputElement>('cine').checked) void loadCine().then((c) => c.loadHumans()).catch(() => {}) }
 /** Cancels the ending if the player moves on while it is up. */
 let scene: AbortController | undefined
+const withRating = (s: ReturnType<typeof gameStats>) => (ratingLine ? { ...s, rows: [ratingLine, ...s.rows] } : s)
 const cineOpts = () => {
   const plies = game!.log.filter((e) => e.kind === 'ply')
   const last = game!.log[game!.log.length - 1]
@@ -63,7 +89,7 @@ const cineOpts = () => {
     board: last?.kind === 'gameover' ? last.boardAfter : plies[plies.length - 1]?.boardAfter ?? boardOf(new Chess()),
     orientation: mine,
     short: $<HTMLInputElement>('shortend').checked,
-    stats: gameStats(game!.log, game!.roster, performance.now() - startedAt),
+    stats: withRating(gameStats(game!.log, game!.roster, performance.now() - startedAt)),
   }
 }
 async function playScene(kind: 'end' | 'preview', onResult?: () => void) {
@@ -95,6 +121,21 @@ let currentRenderer: RendererKind | undefined
 // ---- sound: procedural, no assets. Browsers need a user gesture before audio can start. ----
 const sfx = new Sfx(RECIPES)
 const music = new Music()
+// The settings not saved elsewhere. Restored here, before anything reads them.
+for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine']) {
+  const el = $<HTMLInputElement | HTMLSelectElement>(id), key = `bc:set:${id}`
+  const box = el instanceof HTMLInputElement
+  const kept = localStorage.getItem(key)
+  if (kept !== null) {
+    if (box) el.checked = kept === 'on'
+    else if (Array.from(el.options).some((o) => o.value === kept)) el.value = kept
+  }
+  el.addEventListener('change', () => {
+    const value = box ? (el.checked ? 'on' : 'off') : el.value
+    // A game with another device needs a live connection, so it is not a choice to reopen into.
+    if (value !== 'peer') localStorage.setItem(key, value)
+  })
+}
 const saved = JSON.parse(localStorage.getItem('bc:sound') ?? '{}') as { on?: boolean; vol?: number; music?: boolean; mvol?: number }
 $<HTMLInputElement>('sound').checked = saved.on ?? true
 $<HTMLInputElement>('vol').value = String(saved.vol ?? 70)
@@ -113,6 +154,12 @@ function syncAudio() {
   localStorage.setItem('bc:sound', JSON.stringify({ on: sfx.enabled, vol: Math.round(sfx.volume * 100), music: music.enabled, mvol: Number($<HTMLInputElement>('mvol').value) }))
 }
 syncAudio()
+$<HTMLSelectElement>('theme').addEventListener('change', () => { localStorage.setItem('bc:theme', $<HTMLSelectElement>('theme').value); paint() })
+$<HTMLSelectElement>('board').addEventListener('change', () => {
+  localStorage.setItem('bc:board', $<HTMLSelectElement>('board').value)
+  paint()
+  if (currentRenderer !== 'dom') presenter?.setOrientation(mine) // canvas boards have to be redrawn
+})
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => { sfx.unlock(); music.unlock() }, { once: true, capture: true })
 for (const id of ['sound', 'vol', 'gore', 'music', 'mvol']) $(id).addEventListener('input', syncAudio)
 
@@ -155,6 +202,13 @@ function applySettings(p: StyledPresenter) {
       const w = Number(wn) || 0, b = Number(bn) || 0
       strips.over(res)
       alerts.calm()
+      if (against !== undefined) {
+        const next = rate(loadRating(), against, res === 'draw' ? 0.5 : res === mine ? 1 : 0)
+        against = undefined
+        localStorage.setItem(RATING_KEY, JSON.stringify(next))
+        ratingLine = ['Your rating', `${next.value} (${next.change >= 0 ? '+' : ''}${next.change})`]
+        showRating()
+      }
       if (rated) {
         rated = false
         localStorage.setItem(FORM_KEY, JSON.stringify(afterGame(loadForm(), res === 'draw' ? 0.5 : res === mine ? 1 : 0)))
@@ -256,7 +310,6 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
   $('moves').innerHTML = ''
   view.clearDecals()
   $<HTMLButtonElement>('resign').disabled = false
-  disarmResign()
   net('')
   alerts.calm()
 
@@ -267,6 +320,8 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
   const rung = loadForm().step
   const aiName = adaptive ? `AI \u00b7 Adaptive ${rung + 1}/${LADDER.length}` : `AI \u00b7 ${['Easy', 'Normal', 'Hard'][depth - 1] ?? 'Normal'}`
   rated = false
+  against = undefined
+  ratingLine = undefined
   let seats: Record<Color, Seat> = { w: 'local', b: 'local' }
   let transport: Transport | undefined
   let seed = (Math.random() * 2 ** 32) >>> 0
@@ -288,14 +343,16 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
     seats = { w: human === 'w' ? 'local' : 'remote', b: human === 'b' ? 'local' : 'remote' }
     transport = new AITransport(depth, 0, adaptive ? atStep(engine, rung) : engine, humanPace(Math.random, (fen) => clock?.remaining(fen.split(' ')[1] as Color), () => tempo.typical()))
     rated = adaptive
+    against = AI_RATINGS[adaptive ? rung : LEVEL_RUNG[depth] ?? 5]
     orientation = human
   }
 
   view.setOrientation(orientation)
   mine = orientation
+  const you = `You \u00b7 ${loadRating().value}`
   const names: Record<Color, string> = mode === 'hot' ? { w: 'White', b: 'Black' }
     : mode === 'peer' ? (orientation === 'w' ? { w: 'You', b: 'Friend' } : { w: 'Friend', b: 'You' })
-    : orientation === 'w' ? { w: 'You', b: aiName } : { w: aiName, b: 'You' }
+    : orientation === 'w' ? { w: you, b: aiName } : { w: aiName, b: you }
   strips.reset(orientation, names)
   music.start() // fresh, quiet, undecided opening; it builds with the game
   const control = parseControl(tc)
@@ -332,27 +389,16 @@ setInterval(() => {
   if (urgent) buzz('step')
 }, 100)
 
-// Resigning takes two taps, so a stray thumb cannot lose the game.
-let armed: number | undefined
-function disarmResign() {
-  clearTimeout(armed)
-  armed = undefined
-  $('resign').textContent = '\u2691'
-  $('resign').classList.remove('armed')
-}
-$('resign').addEventListener('click', () => {
-  if (!game) return
-  if (armed === undefined) {
-    $('resign').textContent = 'Resign?'
-    $('resign').classList.add('armed')
-    armed = window.setTimeout(disarmResign, 3000)
-    return
-  }
-  disarmResign()
+// Resigning asks first, so a stray thumb cannot lose the game.
+$('resign').addEventListener('click', async () => {
+  const playing = game
+  if (!playing) return
+  const answer = await sheet('Resign this game?', [{ value: 'yes', label: 'Resign', note: 'The other side wins', tone: 'danger' }, { value: 'no', label: 'Keep playing' }])
+  if (answer !== 'yes' || game !== playing) return
   const mode = $<HTMLSelectElement>('mode').value
   // Hot-seat: whoever is to move gives up. Otherwise it is always your own side.
-  const side: Color = mode === 'hot' ? (game.chess.turn() as Color) : mine
-  game.resign(side)
+  const side: Color = mode === 'hot' ? (playing.chess.turn() as Color) : mine
+  playing.resign(side)
 })
 
 $<HTMLInputElement>('haptics').checked = localStorage.getItem('bc:haptics') !== 'off'
@@ -407,4 +453,5 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) prese
 // ?renderer=pixi preselects the renderer (handy for sharing a link or testing).
 const qr = new URLSearchParams(location.search).get('renderer')
 if (qr === 'pixi' || qr === 'dom' || qr === 'rig') $<HTMLSelectElement>('renderer').value = qr
+for (const el of Array.from($('settings').querySelectorAll('select'))) dress(el)
 void newGame()
