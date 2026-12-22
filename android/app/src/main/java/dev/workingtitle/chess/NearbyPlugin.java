@@ -1,7 +1,12 @@
 package dev.workingtitle.chess;
 
 import android.content.Context;
+import android.content.ClipData;
 import android.content.Intent;
+import android.net.Uri;
+import android.util.Base64;
+
+import androidx.core.content.FileProvider;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 
@@ -12,6 +17,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -295,6 +302,31 @@ public class NearbyPlugin extends Plugin {
         send.putExtra(Intent.EXTRA_TEXT, call.getString("text", ""));
         getActivity().startActivity(Intent.createChooser(send, null));
         call.resolve();
+    }
+
+    /* A recorded finish, handed to whatever the player picks from the share sheet. */
+    @PluginMethod
+    public void shareClip(PluginCall call) {
+        String name = new File(call.getString("name", "finish.mp4")).getName();
+        try {
+            File dir = new File(getContext().getCacheDir(), "clips");
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no room for the clip");
+            File clip = new File(dir, name);
+            try (OutputStream out = new FileOutputStream(clip)) {
+                out.write(Base64.decode(call.getString("data", ""), Base64.DEFAULT));
+            }
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", clip);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(call.getString("mime", "video/mp4"));
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.putExtra(Intent.EXTRA_TEXT, call.getString("text", ""));
+            send.setClipData(ClipData.newRawUri(name, uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(Intent.createChooser(send, null));
+            call.resolve();
+        } catch (IOException | IllegalArgumentException e) {
+            call.reject("could not share the clip", e);
+        }
     }
 
     @Override

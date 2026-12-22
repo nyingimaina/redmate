@@ -249,3 +249,9 @@ button.step:disabled { opacity: .35; cursor: default; }
 .bc-strip .cap, .bc-strip .lead { display: inline-block; }
 .bc-confetti { position: absolute; width: 5px; height: 5px; margin: -2px 0 0 -2px; background: var(--accent); pointer-events: none; opacity: 0; }
 .bc-confetti:nth-of-type(even) { background: #e0a800; }
+/* The keepsake is an aside, not a call to action. */
+html .cine .cine-actions button.cine-keep { flex-basis: 100%; background: none; border: 0; box-shadow: none; color: inherit; opacity: .8; font-size: .85em; font-weight: 500; text-decoration: underline; padding: 2px; min-height: 0; }
+html .cine .cine-actions button.cine-keep:disabled { text-decoration: none; }
+html .cine .cine-panel { padding-block: 8px; gap: 4px; }
+html .cine .cine-panel dl { margin-block: 2px; }
+html .cine .cine-panel dl div { padding-block: 1px; }

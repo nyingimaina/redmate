@@ -8,6 +8,7 @@ import { buzz, type Buzz } from '../ui/haptics'
 import type { Appearance } from '../rig/types'
 import type { BoardState, Color } from '../core/types'
 import { FOV, Tabletop } from './tabletop'
+import { canRecord, give, record } from './clip'
 import { simulate, type Fall, type V } from './ragdoll'
 import { actorsAt, buildDuel, cameraAt, freezeOf, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
 import { BlockPerformer, disposeFighterMaterials } from './fighter'
@@ -689,6 +690,8 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
   const rematch = el('button', '', actions, 'Rematch')
   const again = el('button', '', actions, 'Watch again')
   const back = el('button', '', actions, 'View board')
+  // Quietly on offer, never pushed: the finish is theirs to keep.
+  const keep = spec.mode !== 'draw' && canRecord() ? el('button', 'cine-keep', actions, 'Keep this finish') as HTMLButtonElement : undefined
 
   const fit = () => {
     const r = boardBox()
@@ -791,10 +794,12 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
 
   return new Promise((resolve) => {
     let done = false
+    const filming = new AbortController()
     const close = (again_ = false) => {
       if (done) return
       done = true
       cancelAnimationFrame(raf)
+      filming.abort()
       source?.stop()
       navigator.vibrate?.(0)
       window.removeEventListener('resize', fit)
@@ -818,6 +823,28 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
     root.addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest('button')) tap() })
     rematch.addEventListener('click', () => close(true))
     again.addEventListener('click', run)
+    let clip: Blob | undefined, busy = false
+    keep?.addEventListener('click', async () => {
+      if (busy) return
+      busy = true
+      if (!clip) { // film it: the last few seconds, watched again as it records
+        cancelAnimationFrame(raf)
+        source?.stop()
+        root.classList.remove('ended')
+        clip = await record({
+          view: renderer.domElement, audio, sound, volume: spec.volume, signal: filming.signal,
+          from: Math.max(Number.isFinite(holdAt) ? holdAt : 0, killAt - 3000), to: total,
+          caption: `${winner} wins · ${spec.title}`,
+          frame: (t) => { draw(t); return Number(flash.style.opacity) || 0 },
+        }).catch((e) => { console.warn('[cine] could not record', e); return undefined })
+        if (done) return
+        draw(total, waited, 0, true)
+        root.classList.add('ended')
+        keep.textContent = clip ? 'Share clip' : 'Recording not available'
+        keep.disabled = !clip
+      } else if ((await give(clip)) === 'saved') keep.textContent = 'Saved to downloads'
+      busy = false
+    })
     back.addEventListener('click', () => close())
   })
 }
