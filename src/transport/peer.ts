@@ -5,6 +5,9 @@ import type { Color, MoveMsg, Transport } from '../core/types'
 import { parseControl } from '../core/clock'
 import { MoveQueue } from './queue'
 
+/** Which phones play the game's sound when two are side by side. */
+export type Speakers = 'both' | 'host' | 'guest'
+
 export interface Deal { seed: number; color: Color; tc: string }
 
 class PeerTransport implements Transport {
@@ -38,6 +41,9 @@ export class PeerSession {
   /** A new game has been dealt, by us (host) or by them. */
   onGame?: (deal: Deal, transport: Transport) => void
   onLost?: () => void
+  /** Either side may change where the sound plays; both hear of it. */
+  onSpeakers?: (who: Speakers) => void
+  speakers: Speakers = 'both'
   private game = 0
   private current?: PeerTransport
   private theirs: Color = 'b'
@@ -55,6 +61,12 @@ export class PeerSession {
     const game = this.game + 1
     this.link.send(JSON.stringify({ t: 'deal', game, seed, hostColor: color, tc }))
     this.begin(game, { seed, color, tc })
+  }
+
+  setSpeakers(who: Speakers) {
+    this.speakers = who
+    this.link.send(JSON.stringify({ t: 'sound', who }))
+    this.onSpeakers?.(who)
   }
 
   close() {
@@ -77,6 +89,12 @@ export class PeerSession {
     if (m?.t === 'deal') {
       if (this.host || !Number.isInteger(m.seed) || !Number.isInteger(m.game) || (m.hostColor !== 'w' && m.hostColor !== 'b')) return
       this.begin(m.game, { seed: m.seed, color: m.hostColor === 'w' ? 'b' : 'w', tc: parseControl(m.tc) ? m.tc : '' })
+      return
+    }
+    if (m?.t === 'sound') {
+      if (m.who !== 'both' && m.who !== 'host' && m.who !== 'guest') return
+      this.speakers = m.who
+      this.onSpeakers?.(this.speakers)
       return
     }
     if (m?.game !== this.game || !this.current) return // left over from an earlier game

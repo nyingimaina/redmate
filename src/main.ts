@@ -13,7 +13,7 @@ import type { Color, MoveMsg, PlyEvent, Transport } from './core/types'
 import { AITransport } from './transport/ai'
 import { humanPace } from './transport/pace'
 import { createWorkerEngine } from './transport/workerEngine'
-import { PeerSession, type Deal } from './transport/peer'
+import { PeerSession, type Deal, type Speakers } from './transport/peer'
 import { closeLobby, openLobby } from './ui/lobby'
 import { Sfx } from './audio/engine'
 import { moodOf } from './audio/mood'
@@ -86,7 +86,7 @@ const cineOpts = () => {
   const last = game!.log[game!.log.length - 1]
   return {
     gore: $<HTMLSelectElement>('gore').value as GoreLevel,
-    volume: $<HTMLInputElement>('sound').checked ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
+    volume: $<HTMLInputElement>('sound').checked && !hushed() ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
     local: ($<HTMLSelectElement>('mode').value === 'hot' ? ['w', 'b'] : [mine]) as Color[],
     board: last?.kind === 'gameover' ? last.boardAfter : plies[plies.length - 1]?.boardAfter ?? boardOf(new Chess()),
     orientation: mine,
@@ -102,7 +102,7 @@ async function playScene(kind: 'end' | 'preview', onResult?: () => void) {
   const c = await loadCine()
   const spec = kind === 'end' ? c.specForGame(game.log, game.roster, cineOpts()) : c.specForPreview(game.roster, cineOpts())
   if (!spec || mineNow.signal.aborted) return
-  sfx.run(kingsMeet)
+  if (!hushed()) sfx.run(kingsMeet)
   music.duck(14_000)
   const { rematch } = await c.playCinematic(spec, sfx.context, mineNow.signal, onResult)
   if (rematch) void newGame()
@@ -195,6 +195,15 @@ $<HTMLInputElement>('sound').checked = saved.on ?? true
 $<HTMLInputElement>('vol').value = String(saved.vol ?? 70)
 $<HTMLInputElement>('music').checked = saved.music ?? true
 $<HTMLInputElement>('mvol').value = String(saved.mvol ?? 45)
+let session: PeerSession | undefined // the line to another device, while there is one
+/** With a friend's phone beside us, one of the two can do the noise-making. Alerts and vibration are never hushed. */
+const hushed = () => !!session && session.speakers !== 'both' && (session.speakers === 'host') !== session.host
+const fromHere = (mineOrTheirs: string): Speakers => mineOrTheirs === 'both' ? 'both' : (mineOrTheirs === 'mine') === !!session?.host ? 'host' : 'guest'
+function showSpeakers() {
+  const field = $('speakers').closest<HTMLElement>('.field')
+  if (field) field.hidden = !session
+  if (session) $<HTMLSelectElement>('speakers').value = session.speakers === 'both' ? 'both' : hushed() ? 'theirs' : 'mine'
+}
 function syncAudio() {
   const gore = $<HTMLSelectElement>('gore').value
   sfx.enabled = $<HTMLInputElement>('sound').checked
@@ -202,10 +211,10 @@ function syncAudio() {
   sfx.pitch = gore === 'cartoon' ? 1.35 : 1 // cartoon plays higher and sillier
   sfx.level = gore === 'off' ? 0.5 : 1 // gore Off is the quiet mode
   sfx.syncVolume()
-  music.enabled = $<HTMLInputElement>('music').checked
+  music.enabled = $<HTMLInputElement>('music').checked && !hushed()
   music.volume = (Number($<HTMLInputElement>('mvol').value) / 100) * 0.9
   music.syncVolume()
-  localStorage.setItem('bc:sound', JSON.stringify({ on: sfx.enabled, vol: Math.round(sfx.volume * 100), music: music.enabled, mvol: Number($<HTMLInputElement>('mvol').value) }))
+  localStorage.setItem('bc:sound', JSON.stringify({ on: sfx.enabled, vol: Math.round(sfx.volume * 100), music: $<HTMLInputElement>('music').checked, mvol: Number($<HTMLInputElement>('mvol').value) }))
 }
 syncAudio()
 $<HTMLSelectElement>('theme').addEventListener('change', () => { localStorage.setItem('bc:theme', $<HTMLSelectElement>('theme').value); paint() })
@@ -271,7 +280,7 @@ function applySettings(p: StyledPresenter) {
         rated = false
         localStorage.setItem(FORM_KEY, JSON.stringify(afterGame(loadForm(), res === 'draw' ? 0.5 : res === mine ? 1 : 0)))
       }
-      const end = () => music.end(res, res === 'w' ? { winners: w, losers: b } : res === 'b' ? { winners: b, losers: w } : { winners: w, losers: b })
+      const end = () => hushed() ? undefined : music.end(res, res === 'w' ? { winners: w, losers: b } : res === 'b' ? { winners: b, losers: w } : { winners: w, losers: b })
       // The 3D scene (if on) goes first; the crowd and fanfare land when the viewer comes back to the board.
       $<HTMLButtonElement>('resign').disabled = true
       if ($<HTMLInputElement>('cine').checked && !$<HTMLInputElement>('skipall').checked) {
@@ -281,10 +290,10 @@ function applySettings(p: StyledPresenter) {
       }
       else end()
     }
-    else if (id === 'check') { music.duck(1800); sfx.run(checkAlarm); buzz('check') }
-    else if (id === 'crumble') { sfx.run(crumble); buzz('blunt') }
+    else if (id === 'check') { music.duck(1800); if (!hushed()) sfx.run(checkAlarm); buzz('check') }
+    else if (id === 'crumble') { if (!hushed()) sfx.run(crumble); buzz('blunt') }
     else {
-      sfx.play(id)
+      if (!hushed()) sfx.play(id)
       if (id.startsWith('atk:')) { music.duck(1500); buzz(/smash|cleave/.test(id) ? 'blunt' : /shoot|pin|smite/.test(id) ? 'arrow' : 'blade') }
       else if (id.startsWith('death:')) buzz('fall')
     }
@@ -321,7 +330,6 @@ const net = (text: string, bad = false) => {
 let game: Game | undefined
 let mine: Color = 'w' // the side this device plays (not used in hot-seat)
 let startedAt = 0
-let session: PeerSession | undefined // the line to another device, while there is one
 
 /** One tap from here to a game: find an opponent, then the inviter deals. */
 function connectDevice() {
@@ -332,15 +340,33 @@ function connectDevice() {
       $<HTMLSelectElement>('mode').value = 'peer'
       void newGame({ deal, transport })
     }
+    session.onSpeakers = () => { syncAudio(); showSpeakers() }
     session.onLost = () => {
       session = undefined
+      syncAudio()
+      showSpeakers()
       net('The other device disconnected', true)
     }
     net('Connected')
+    showSpeakers()
     session.deal($<HTMLSelectElement>('clock').value)
+    // The inviter is asked once; either of you can change it later in Settings.
+    if (host) void askSpeakers(session)
   })
 }
 let starting = 0
+
+async function askSpeakers(line: PeerSession) {
+  const answer = await sheet('Where should the game sound play?', [
+    { value: 'both', label: 'Both phones' },
+    { value: 'mine', label: 'Only this phone', note: "Your friend's stays quiet" },
+    { value: 'theirs', label: "Only your friend's phone", note: 'This one stays quiet' },
+  ], localStorage.getItem('bc:speakers') ?? 'both')
+  if (!answer || session !== line) return
+  localStorage.setItem('bc:speakers', answer)
+  line.setSpeakers(fromHere(answer))
+}
+$<HTMLSelectElement>('speakers').addEventListener('change', (e) => session?.setSpeakers(fromHere((e.target as HTMLSelectElement).value)))
 
 // Dev-only handles for tests/debugging in the browser console.
 if (import.meta.env.DEV) Object.defineProperty(window, '__bc', { get: () => ({ presenter, game, music, sfx }) })
@@ -445,7 +471,7 @@ setInterval(() => {
   if (!gap || performance.now() < nextTick) return
   nextTick = performance.now() + gap
   const urgent = (running === 'w' ? w : b) < 10_000
-  sfx.run(tick(urgent))
+  if (!hushed()) sfx.run(tick(urgent))
   if (urgent) buzz('step')
 }, 100)
 
@@ -475,6 +501,8 @@ $<HTMLSelectElement>('mode').addEventListener('change', (e) => {
   closeLobby()
   session?.close()
   session = undefined
+  syncAudio()
+  showSpeakers()
   void newGame()
 })
 $<HTMLSelectElement>('gore').addEventListener('change', (e) => {
@@ -514,4 +542,5 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) prese
 const qr = new URLSearchParams(location.search).get('renderer')
 if (qr === 'pixi' || qr === 'dom' || qr === 'rig') $<HTMLSelectElement>('renderer').value = qr
 for (const el of Array.from($('settings').querySelectorAll('select'))) dress(el)
+showSpeakers()
 void newGame()

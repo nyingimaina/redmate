@@ -57,5 +57,10 @@ const sit = ([deal, transport]: [Deal, Transport], p: Presenter, clock?: ChessCl
   const [e1, e2] = await Promise.all([g1.run(), g2.run()])
   ok(e1?.kind === 'gameover' && e2?.kind === 'gameover' && e1.reason === 'time' && e1.result === 'w' && e2.result === 'w', 'each side calls its own flag and the other hears it')
 }
+{
+  const t = await table()
+  const guest = new Promise<string>((res) => { const [a, b] = linkPair(); const h = new PeerSession(a, true), g = new PeerSession(b, false); g.onSpeakers = res; h.setSpeakers('guest') })
+  ok(await guest === 'guest' && t.host.speakers === 'both', 'the choice of which phone makes the noise reaches the other one')
+}
 if (failed) process.exit(1)
 console.log('PEER TESTS PASSED')

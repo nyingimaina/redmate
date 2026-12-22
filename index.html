@@ -82,6 +82,9 @@
       </section>
       <section>
         <h2>Sound</h2>
+        <label title="Both of you see this choice. Turn alerts and vibration stay on each phone.">Game sound on
+          <select id="speakers" data-ui="segments"><option value="both">Both</option><option value="mine">This phone</option><option value="theirs">Friend's</option></select>
+        </label>
         <label class="chk" title="Sound effects"><input type="checkbox" id="sound" checked /> Sound effects <input type="range" id="vol" min="0" max="100" value="70" aria-label="Volume" /></label>
         <label class="chk" title="Adaptive soundtrack: builds as the game nears checkmate"><input type="checkbox" id="music" checked /> Music <input type="range" id="mvol" min="0" max="100" value="45" aria-label="Music volume" /></label>
         <label class="chk" title="A sound, a flashing tab and a reminder when the other side has moved"><input type="checkbox" id="alerts" checked /> Call me when it is my turn</label>
