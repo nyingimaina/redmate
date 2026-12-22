@@ -129,3 +129,13 @@ input#room { background: #231216; color: inherit; border: 1px solid #5a2830; pad
 .cine-actions button:first-child { display: none; }
 .cine.ended .cine-actions button:first-child { display: block; }
 .cine-stats { position: absolute; left: 10px; bottom: calc(7% + 6px); font: 11px ui-monospace, monospace; color: #cdb99a; opacity: .75; z-index: 2; }
+
+.cine-dip { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.cine-caption { position: absolute; left: 0; right: 0; bottom: 9%; text-align: center; color: #f0d9b0; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; text-shadow: 0 2px 6px #000; pointer-events: none; padding: 0 12px; }
+
+#resign.armed { background: #8a0d18; color: #fff; }
+#resign:disabled { opacity: .35; }
+
+.bc-strip .clk { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 16px; flex: none; padding: 1px 8px; border-radius: 4px; background: #0c0608; border: 1px solid #3a1a1f; order: 3; margin-left: auto; }
+.bc-strip .lead:not(:empty) ~ .clk { margin-left: 8px; }
+.bc-strip .clk.low { background: #8a0d18; color: #fff; }

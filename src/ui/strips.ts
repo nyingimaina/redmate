@@ -17,7 +17,7 @@ export class Strips {
   constructor(private top: HTMLElement, private bottom: HTMLElement) {
     for (const el of [top, bottom]) {
       el.classList.add('bc-strip')
-      el.innerHTML = '<span class="sw"></span><span class="nm"></span><span class="turn" title="To move"></span><span class="caps"></span><span class="lead"></span>'
+      el.innerHTML = '<span class="sw"></span><span class="nm"></span><span class="turn" title="To move"></span><span class="caps"></span><span class="lead"></span><span class="clk" hidden></span>'
     }
   }
 
@@ -44,6 +44,17 @@ export class Strips {
     this.turn = null
     this.winner = result
     this.render()
+  }
+
+  /** Show each side's remaining time; undefined hides the clocks (untimed game). */
+  clocks(text: Record<Color, string> | undefined, low: Color | null) {
+    for (const el of [this.top, this.bottom]) {
+      const c = el.dataset.side as Color
+      const clk = el.querySelector<HTMLElement>('.clk')!
+      clk.hidden = !text
+      clk.textContent = text?.[c] ?? ''
+      clk.classList.toggle('low', low === c)
+    }
   }
 
   private render() {

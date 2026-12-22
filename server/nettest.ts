@@ -56,7 +56,26 @@ assert(a2.color === a.color, 'rejoin with stored token reclaims the same seat')
 const replay = new Game({ seats: { w: 'local', b: 'local' }, presenter: new Headless(), history: a2.history, maxPlies: 40 })
 assert(replay.chess.fen() === ga.chess.fen(), 'history replay reproduces the exact position')
 
-for (const j of [a, b, a2]) j.transport.close()
+// Resignation reaches the other side, ends both games, and is remembered for a rejoin.
+const c = await WebSocketTransport.connect(url, 'room2'), d = await WebSocketTransport.connect(url, 'room2')
+const gc = mk(c, new Headless()), gd = mk(d, new Headless())
+const runs = Promise.all([gc.run(), gd.run()])
+setTimeout(() => gc.resign(c.color), 100)
+const [ec, ed] = await runs
+assert(ec?.kind === 'gameover' && ed?.kind === 'gameover' && ec.reason === 'resignation' && ec.result === ed.result && ec.result !== c.color, 'resignation ends both games with the same winner')
+const d2 = await WebSocketTransport.connect(url, 'room2', d.transport.seatToken)
+const again = await mk(d2, new Headless()).run()
+assert(again?.kind === 'gameover' && again.reason === 'resignation', 'rejoining a resigned room shows it resigned')
+
+// Timed rooms: the opener's control wins, and the relay reports the clocks after each move.
+const e = await WebSocketTransport.connect(url, 'room3', undefined, '1+0'), f = await WebSocketTransport.connect(url, 'room3', undefined, '10+0')
+assert(e.tc === '1+0' && f.tc === '1+0' && f.clock?.w === 60_000, 'both players get the time control of whoever opened the room')
+const [white, black] = e.color === 'w' ? [e, f] : [f, e]
+const heard = new Promise<{ running: string | null }>((res) => { black.transport.onClock = (st) => { if (st.running) res(st) } })
+white.transport.send({ from: 'e2', to: 'e4' }, '')
+assert((await heard).running === 'b', "the relay starts Black's clock after White's first move")
+
+for (const j of [a, b, a2, c, d, d2, e, f]) j.transport.close()
 await srv.close()
 console.log('NET TESTS PASSED')
 process.exit(0)

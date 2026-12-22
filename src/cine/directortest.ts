@@ -1,4 +1,4 @@
-import { BEATS, DURATION, frameAt, worldAt } from './director'
+import { BEATS, DURATION, frameAt, SHOT_MS, shotFrame, worldAt, type ShotKind } from './director'
 
 let fails = 0
 const ok = (c: boolean, m: string) => { console.log((c ? 'ok  - ' : 'FAIL- ') + m); if (!c) fails++ }
@@ -29,5 +29,16 @@ for (let t = 16; t <= DURATION; t += 16) {
   if (Math.abs(t - f1) > 16) jump = Math.max(jump, d) // one deliberate cut as the freeze releases
 }
 ok(jump < 0.15, `camera has no unintended jumps (max step ${jump.toFixed(3)})`)
+for (const kind of Object.keys(SHOT_MS) as ShotKind[]) {
+  if (kind === 'finish') continue
+  let prev = shotFrame(kind, 0, b, 1), sane = true
+  for (let t = 16; t <= SHOT_MS[kind]; t += 16) {
+    const f = shotFrame(kind, t, b, 1)
+    if (f.world < prev.world || f.attack < prev.attack - 1e-9 || f.death < prev.death - 1e-9 || dist(f.cam.pos, prev.cam.pos) > 0.15) sane = false
+    prev = f
+  }
+  ok(sane, `${kind} shot runs forwards with a steady camera`)
+  ok(kind === 'strike' ? prev.impact > 0 && prev.death > 0.9 : prev.impact < 0, `${kind} shot ${kind === 'strike' ? 'lands its blow' : 'draws no blood'}`)
+}
 if (fails) { console.log(fails + ' failed'); process.exit(1) }
 console.log('DIRECTOR TESTS PASSED')

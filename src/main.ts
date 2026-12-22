@@ -6,6 +6,7 @@ import { Game } from './core/game'
 import type { Seat } from './core/game'
 import type { Color, MoveMsg, PlyEvent, Transport } from './core/types'
 import { AITransport } from './transport/ai'
+import { humanPace } from './transport/pace'
 import { createWorkerEngine } from './transport/workerEngine'
 import { WebSocketTransport } from './transport/websocket'
 import { Sfx } from './audio/engine'
@@ -13,6 +14,9 @@ import { moodOf } from './audio/mood'
 import { Music } from './audio/music'
 import { RECIPES } from './audio/recipes'
 import { DomPresenter } from './presenters/dom'
+import { buzz, setHaptics } from './ui/haptics'
+import { ChessClock, CONTROLS, formatClock, parseControl } from './core/clock'
+import { tick, tickGap } from './audio/tick'
 import type { GoreLevel, StyledPresenter, WeaponPack } from './presenters/types'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -26,22 +30,22 @@ $('title').textContent = GAME_NAME
 const engine = createWorkerEngine()
 void engine('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 1)
 
-// ---- 3D finishing scene (trial): lazy-loaded, plays after a checkmate and before the cheers ----
-let mateEv: PlyEvent | undefined
+// ---- 3D end scene: lazy-loaded, plays when a game ends and before the cheers ----
 const loadCine = () => import('./cine/finale')
 const cineOpts = () => ({
   gore: $<HTMLSelectElement>('gore').value as GoreLevel,
   pack: $<HTMLSelectElement>('pack').value as WeaponPack,
   volume: $<HTMLInputElement>('sound').checked ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
+  replay: $<HTMLInputElement>('reel').checked,
 })
-async function playScene(kind: 'mate' | 'preview') {
+async function playScene(kind: 'end' | 'preview') {
   if (!game) return
   const c = await loadCine()
-  if (kind === 'mate' && !mateEv) return
-  const spec = kind === 'mate' ? c.specForMate(mateEv!, game.roster, cineOpts()) : c.specForPreview(game.roster, cineOpts())
+  const specs = kind === 'end' ? c.specsForGame(game.log, game.roster, cineOpts()) : c.specsForPreview(game.log, game.roster, cineOpts())
+  if (!specs.length) return
   sfx.unlock()
-  music.duck(12000)
-  await c.playCinematic(spec, sfx.context)
+  music.duck(10_000 + specs.length * 2500)
+  await c.playCinematic(specs, sfx.context)
 }
 
 const addMove = (san: string, captured: boolean) => {
@@ -84,7 +88,7 @@ function applySettings(p: StyledPresenter) {
   p.gore = $<HTMLSelectElement>('gore').value as GoreLevel
   p.pack = $<HTMLSelectElement>('pack').value as WeaponPack
   p.alwaysSkip = $<HTMLInputElement>('skipall').checked
-  p.onPly = (ev) => { if (ev.mate) { mateEv = ev; if ($<HTMLInputElement>('cine').checked) void loadCine() } addMove(ev.san, !!ev.captured); strips.ply(ev); music.update(moodOf(ev)) } // soundtrack follows who is winning + how close the end is
+  p.onPly = (ev) => { if (ev.mate) { buzz('mate'); if ($<HTMLInputElement>('cine').checked) void loadCine() } addMove(ev.san, !!ev.captured); strips.ply(ev); music.update(moodOf(ev)) } // soundtrack follows who is winning + how close the end is
   p.onCue = (id) => {
     if (id === 'stop') sfx.stop()
     else if (id.startsWith('gameover:')) {
@@ -94,10 +98,15 @@ function applySettings(p: StyledPresenter) {
       strips.over(res)
       const end = () => music.end(res, res === 'w' ? { winners: w, losers: b } : res === 'b' ? { winners: b, losers: w } : { winners: w, losers: b })
       // The 3D scene (if on) goes first; the crowd and fanfare land when the viewer comes back to the board.
-      if (mateEv && $<HTMLInputElement>('cine').checked && !$<HTMLInputElement>('skipall').checked) void playScene('mate').catch((e) => console.error(e)).finally(end)
+      $<HTMLButtonElement>('resign').disabled = true
+      if ($<HTMLInputElement>('cine').checked && !$<HTMLInputElement>('skipall').checked) void playScene('end').catch((e) => console.error(e)).finally(end)
       else end()
     }
-    else { sfx.play(id); if (id.startsWith('atk:')) music.duck(1500) }
+    else {
+      sfx.play(id)
+      if (id.startsWith('atk:')) { music.duck(1500); buzz(/smash|cleave/.test(id) ? 'blunt' : /shoot|pin|smite/.test(id) ? 'arrow' : 'blade') }
+      else if (id.startsWith('death:')) buzz('fall')
+    }
   }
 }
 
@@ -108,7 +117,11 @@ async function useRenderer(kind: RendererKind) {
     const { PixiPresenter } = await import('./presenters/pixi')
     const px = new PixiPresenter()
     // 'rig' = Pixi + the paper-doll character provider (the provider is the swappable part).
-    if (kind === 'rig') px.provider = new (await import('./rig/pixi/paperdoll')).PaperDollProvider()
+    if (kind === 'rig') {
+      // Soldier sprites; the drawn paper-doll if their files cannot load.
+      px.provider = await (await import('./rig/pixi/soldiers')).createSoldierProvider()
+        .catch(async (e) => { console.warn('soldier sprites unavailable', e); return new (await import('./rig/pixi/paperdoll')).PaperDollProvider() })
+    }
     next = px
   }
   if (presenter) { game?.stop(); presenter.destroy() }
@@ -128,6 +141,7 @@ const net = (text: string, bad = false) => {
 }
 
 let game: Game | undefined
+let mine: Color = 'w' // the side this device plays (not used in hot-seat)
 let starting = 0
 
 // Dev-only handles for tests/debugging in the browser console.
@@ -147,7 +161,8 @@ async function newGame() {
   const view = presenter!
   $('moves').innerHTML = ''
   view.clearDecals()
-  mateEv = undefined
+  $<HTMLButtonElement>('resign').disabled = false
+  disarmResign()
   net('')
 
   const mode = $<HTMLSelectElement>('mode').value
@@ -157,6 +172,8 @@ async function newGame() {
   let seed = (Math.random() * 2 ** 32) >>> 0
   let history: MoveMsg[] | undefined
   let orientation: Color = 'w'
+  let tc = $<HTMLSelectElement>('clock').value
+  let clock: ChessClock | undefined
 
   if (mode === 'online') {
     let room = $<HTMLInputElement>('room').value.trim().toLowerCase()
@@ -167,7 +184,7 @@ async function newGame() {
     if (!/^[a-z0-9-]{1,32}$/.test(room)) return net('Room: letters, digits, dashes', true)
     net('Connecting...')
     try {
-      const j = await WebSocketTransport.connect(wsUrl(), room)
+      const j = await WebSocketTransport.connect(wsUrl(), room, undefined, tc)
       if (ticket !== starting) return j.transport.close()
       const t = j.transport
       t.onState = (s) => s !== 'open' && net(s === 'reconnecting' ? 'Reconnecting...' : s === 'connecting' ? 'Connecting...' : '', s === 'reconnecting')
@@ -177,6 +194,7 @@ async function newGame() {
       net(`Room ${room} · you: ${me}`)
       transport = t
       seed = j.seed
+      tc = j.tc // the room's control, whatever our own setting says
       history = j.history
       orientation = j.color
       seats = { w: j.color === 'w' ? 'local' : 'remote', b: j.color === 'b' ? 'local' : 'remote' }
@@ -186,22 +204,79 @@ async function newGame() {
   } else if (mode !== 'hot') {
     const human: Color = mode === 'ai-b' ? 'b' : 'w'
     seats = { w: human === 'w' ? 'local' : 'remote', b: human === 'b' ? 'local' : 'remote' }
-    transport = new AITransport(depth, 250, engine)
+    transport = new AITransport(depth, 0, engine, humanPace(Math.random, (fen) => clock?.remaining(fen.split(' ')[1] as Color)))
     orientation = human
   }
 
   view.setOrientation(orientation)
+  mine = orientation
   const names: Record<Color, string> = mode === 'hot' ? { w: 'White', b: 'Black' }
     : mode === 'online' ? (orientation === 'w' ? { w: 'You', b: 'Opponent' } : { w: 'Opponent', b: 'You' })
     : orientation === 'w' ? { w: 'You', b: `AI · ${['Easy', 'Normal', 'Hard'][depth - 1] ?? 'Normal'}` } : { w: `AI · ${['Easy', 'Normal', 'Hard'][depth - 1] ?? 'Normal'}`, b: 'You' }
   strips.reset(orientation, names)
   music.start() // fresh, quiet, undecided opening; it builds with the game
-  game = new Game({ seats, presenter: view, transport, seed, history })
+  const control = parseControl(tc)
+  if (control) clock = new ChessClock(control)
+  game = new Game({ seats, presenter: view, transport, seed, history, clock, remoteClock: mode === 'online' })
   for (const ev of game.log) if (ev.kind === 'ply') { addMove(ev.san, !!ev.captured); strips.ply(ev) }
   void game.run().catch((e) => console.error(e))
 }
 
 $('new').addEventListener('click', newGame)
+
+for (const c of CONTROLS) $<HTMLSelectElement>('clock').add(new Option(c.label, c.id))
+$<HTMLSelectElement>('clock').value = localStorage.getItem('bc:clock') ?? ''
+$<HTMLSelectElement>('clock').addEventListener('change', (e) => {
+  localStorage.setItem('bc:clock', (e.target as HTMLSelectElement).value)
+  void newGame()
+})
+
+// Clock faces and the time-pressure tick. The rules live in core; this only shows and sounds them.
+let nextTick = 0
+setInterval(() => {
+  const c = game?.clock
+  if (!c) return strips.clocks(undefined, null)
+  const { w, b, running } = c.state()
+  const gap = running ? tickGap(running === 'w' ? w : b, c.control.base) : undefined
+  strips.clocks({ w: formatClock(w), b: formatClock(b) }, gap ? running : null)
+  if (!gap || performance.now() < nextTick) return
+  nextTick = performance.now() + gap
+  const urgent = (running === 'w' ? w : b) < 10_000
+  sfx.run(tick(urgent))
+  if (urgent) buzz('step')
+}, 100)
+
+// Resigning takes two taps, so a stray thumb cannot lose the game.
+let armed: number | undefined
+function disarmResign() {
+  clearTimeout(armed)
+  armed = undefined
+  $('resign').textContent = '\u2691'
+  $('resign').classList.remove('armed')
+}
+$('resign').addEventListener('click', () => {
+  if (!game) return
+  if (armed === undefined) {
+    $('resign').textContent = 'Resign?'
+    $('resign').classList.add('armed')
+    armed = window.setTimeout(disarmResign, 3000)
+    return
+  }
+  disarmResign()
+  const mode = $<HTMLSelectElement>('mode').value
+  // Hot-seat: whoever is to move gives up. Otherwise it is always your own side.
+  const side: Color = mode === 'hot' ? (game.chess.turn() as Color) : mine
+  game.resign(side)
+})
+
+$<HTMLInputElement>('haptics').checked = localStorage.getItem('bc:haptics') !== 'off'
+setHaptics($<HTMLInputElement>('haptics').checked)
+$<HTMLInputElement>('haptics').addEventListener('change', (e) => {
+  const on = (e.target as HTMLInputElement).checked
+  localStorage.setItem('bc:haptics', on ? 'on' : 'off')
+  setHaptics(on)
+  if (on) buzz('unarmed')
+})
 $('cinepreview').addEventListener('click', () => void playScene('preview').catch((e) => console.error(e)))
 $<HTMLSelectElement>('mode').addEventListener('change', (e) => {
   $('roomlbl').hidden = (e.target as HTMLSelectElement).value !== 'online'

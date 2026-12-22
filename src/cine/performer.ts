@@ -12,5 +12,7 @@ export interface Performer {
   /** Attack clip at progress 0..1. */
   attack(p: number): void
   die(p: number, worldMs: number): void
+  /** Go down on one knee; p 0..1. */
+  kneel(p: number): void
   dispose(): void
 }

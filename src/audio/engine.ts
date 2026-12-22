@@ -179,7 +179,11 @@ export class Sfx {
   }
 
   play(id: string) {
-    const r = this.recipes[id]
+    this.run(this.recipes[id])
+  }
+
+  /** Play a sound that is not a game cue (the clock tick). */
+  run(r: Recipe | undefined) {
     if (!r || !this.enabled || !this.ac || !this.chain || !this.noiseBufs || this.ac.state !== 'running') return
     const bus = this.ac.createGain()
     bus.connect(this.chain.input)

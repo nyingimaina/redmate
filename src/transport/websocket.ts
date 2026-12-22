@@ -1,10 +1,14 @@
 import type { Color, MoveMsg, Transport } from '../core/types'
 import { MoveQueue } from './queue'
+import type { ClockState } from '../core/clock'
 
 export type NetState = 'connecting' | 'open' | 'reconnecting' | 'closed'
 
 export interface Joined {
   transport: WebSocketTransport
+  /** The room's time control ('' for untimed) and where its clocks stand. */
+  tc: string
+  clock?: ClockState
   color: Color
   seed: number
   /** Moves already played in this room (empty for a fresh game); feed to Game's `history`. */
@@ -20,6 +24,39 @@ export class WebSocketTransport implements Transport {
   onOpponent?: (connected: boolean) => void
   onState?: (s: NetState) => void
   onError?: (reason: string) => void
+  private conceded?: Color
+  private flagged?: Color
+  private times?: ClockState
+  private clockListener?: (s: ClockState) => void
+  private flagListener?: (side: Color) => void
+  set onClock(fn: (s: ClockState) => void) {
+    this.clockListener = fn
+    if (this.times) fn(this.times)
+  }
+  set onFlag(fn: (side: Color) => void) {
+    this.flagListener = fn
+    if (this.flagged) fn(this.flagged)
+  }
+  private tc = ''
+  private clocked(s: ClockState | undefined) {
+    if (!s) return
+    this.times = s
+    this.clockListener?.(s)
+  }
+  private flag(side: Color) {
+    this.flagged = side
+    this.flagListener?.(side)
+  }
+  private resignListener?: (side: Color) => void
+  /** The room may already hold a resignation by the time the game subscribes, so replay it. */
+  set onResign(fn: (side: Color) => void) {
+    this.resignListener = fn
+    if (this.conceded) fn(this.conceded)
+  }
+  private gaveUp(side: Color) {
+    this.conceded = side
+    this.resignListener?.(side)
+  }
 
   private q = new MoveQueue<MoveMsg>()
   private log: MoveMsg[] = []
@@ -35,8 +72,9 @@ export class WebSocketTransport implements Transport {
   }
 
   /** `token` reclaims a seat explicitly; in browsers it is remembered in sessionStorage automatically. */
-  static connect(url: string, room: string, token?: string): Promise<Joined> {
+  static connect(url: string, room: string, token?: string, tc = ''): Promise<Joined> {
     const t = new WebSocketTransport(url, room, token)
+    t.tc = tc
     return new Promise((resolve, reject) => {
       t.first = { resolve, reject }
       t.open()
@@ -50,6 +88,12 @@ export class WebSocketTransport implements Transport {
     this.log.push(move)
     this.raw({ t: 'move', move, n: this.log.length })
   }
+
+  resign() {
+    this.wantsResign = true
+    this.raw({ t: 'resign' })
+  }
+  private wantsResign = false
 
   nextMove() {
     return this.q.next()
@@ -76,7 +120,7 @@ export class WebSocketTransport implements Transport {
     this.onState?.(this.retry ? 'reconnecting' : 'connecting')
     const ws = new WebSocket(this.url)
     this.ws = ws
-    ws.onopen = () => this.raw({ t: 'join', room: this.room, token: this.token })
+    ws.onopen = () => this.raw({ t: 'join', room: this.room, token: this.token, tc: this.tc })
     ws.onmessage = (e) => this.onMessage(JSON.parse(String(e.data)))
     ws.onclose = () => {
       if (this.ws !== ws) return
@@ -96,10 +140,14 @@ export class WebSocketTransport implements Transport {
       try { globalThis.sessionStorage?.setItem(`bc:${this.room}`, m.token) } catch { /* no storage */ }
       this.onState?.('open')
       this.onOpponent?.(!!m.opponent)
+      this.clocked(m.clock)
+      if (m.flagged) this.flag(m.flagged)
+      if (m.resigned) this.gaveUp(m.resigned)
+      else if (this.wantsResign) this.raw({ t: 'resign' }) // sent while the line was down
       const server: MoveMsg[] = m.moves
       if (this.first) {
         this.log = server.slice()
-        this.first.resolve({ transport: this, color: m.color, seed: m.seed, history: server })
+        this.first.resolve({ transport: this, color: m.color, seed: m.seed, history: server, tc: m.tc ?? '', clock: m.clock })
         this.first = undefined
         return
       }
@@ -118,6 +166,13 @@ export class WebSocketTransport implements Transport {
       } else if (m.n > this.log.length + 1) {
         this.ws?.close() // gap: reconnect and resync from the server's history
       }
+    } else if (m.t === 'clock') {
+      this.clocked(m.clock)
+    } else if (m.t === 'flag') {
+      this.clocked(m.clock)
+      this.flag(m.side)
+    } else if (m.t === 'resigned') {
+      this.gaveUp(m.side)
     } else if (m.t === 'opp') {
       this.onOpponent?.(!!m.connected)
     } else if (m.t === 'error') {

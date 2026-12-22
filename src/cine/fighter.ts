@@ -24,15 +24,55 @@ const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d)
 const cyl = (r1: number, r2: number, h: number, seg = 7) => new THREE.CylinderGeometry(r1, r2, h, seg)
 const ball = (r: number) => new THREE.IcosahedronGeometry(r, 1)
 
+/** A flat outline in the X/Y plane given a little thickness and a bevel, so edges catch the light. */
+function plate(points: [number, number][], depth: number, color: number, glint = 0x000000) {
+  const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)))
+  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.008, bevelSegments: 1 })
+  geo.translate(0, 0, -depth / 2)
+  return new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ color, emissive: glint, specular: 0x888888, shininess: 60 }))
+}
+/** A round bar lying along X, centred at x. */
+function bar(radius: number, length: number, color: number, x: number, sides = 10) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, length, sides), new THREE.MeshPhongMaterial({ color, shininess: 20 }))
+  m.rotation.z = -Math.PI / 2
+  m.position.x = x
+  return m
+}
+
 /** A weapon pointing along +X from the grip, and how far its business end reaches. */
 export function buildWeapon(kind: WeaponClass, metal: number) {
   const group = new THREE.Group()
-  const wood = 0x5a3a22
+  const wood = 0x5a3a22, leather = 0x2b1c12, brass = 0xb8862b
   let reach = 0.2
-  if (kind === 'blade') { part(box(0.82, 0.075, 0.025), metal, group, 0.47).material = mat(metal, 0x333333); part(box(0.05, 0.22, 0.06), 0xd9a21b, group, 0.06); part(cyl(0.025, 0.025, 0.14), 0x2b1c12, group, -0.03).rotation.z = -Math.PI / 2; reach = 0.88 }
-  else if (kind === 'blunt') { part(cyl(0.03, 0.03, 0.7), wood, group, 0.25).rotation.z = -Math.PI / 2; part(ball(0.13), metal, group, 0.62); reach = 0.7 }
-  else if (kind === 'polearm') { part(cyl(0.022, 0.022, 1.5), wood, group, 0.35).rotation.z = -Math.PI / 2; const t = part(new THREE.ConeGeometry(0.06, 0.24, 6), metal, group, 1.2); t.rotation.z = -Math.PI / 2; t.material = mat(metal, 0x333333); reach = 1.3 }
-  else if (kind === 'ranged') { const bow = part(new THREE.TorusGeometry(0.42, 0.022, 5, 18, Math.PI * 0.9), wood, group, -0.34); bow.rotation.z = -Math.PI * 0.45; reach = 0.15 }
+  if (kind === 'blade') {
+    group.add(plate([[0.07, -0.034], [0.62, -0.042], [0.8, -0.022], [0.9, 0.012], [0.72, 0.036], [0.07, 0.03]], 0.012, metal, 0x222222))
+    group.add(bar(0.006, 0.56, 0x55585e, 0.37, 6)) // fuller
+    group.add(plate([[0.04, -0.105], [0.075, -0.07], [0.07, 0.07], [0.04, 0.105], [0.025, 0.02], [0.025, -0.02]], 0.035, brass))
+    group.add(bar(0.022, 0.14, leather, -0.045))
+    for (const x of [-0.09, -0.055, -0.02, 0.015]) group.add(bar(0.026, 0.01, 0x4a3320, x))
+    const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), new THREE.MeshPhongMaterial({ color: brass, shininess: 60 })); pommel.position.x = -0.135; group.add(pommel)
+    reach = 0.9
+  } else if (kind === 'blunt') {
+    group.add(bar(0.024, 0.74, wood, 0.24), bar(0.03, 0.16, leather, -0.04), bar(0.034, 0.03, brass, 0.54))
+    group.add(bar(0.058, 0.17, metal, 0.65))
+    for (let i = 0; i < 6; i++) { // flanges round the head
+      const flange = plate([[0.56, 0.045], [0.6, 0.125], [0.68, 0.135], [0.74, 0.045]], 0.014, metal)
+      flange.rotation.x = (i * Math.PI) / 3
+      group.add(flange)
+    }
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.07, 8), new THREE.MeshPhongMaterial({ color: brass })); cap.rotation.z = -Math.PI / 2; cap.position.x = 0.775; group.add(cap)
+    reach = 0.72
+  } else if (kind === 'polearm') {
+    group.add(bar(0.018, 1.52, wood, 0.34), bar(0.024, 0.2, leather, 0), bar(0.028, 0.08, brass, 1.1), bar(0.026, 0.05, brass, -0.41))
+    group.add(plate([[1.13, -0.018], [1.22, -0.065], [1.42, 0], [1.22, 0.065], [1.13, 0.018]], 0.014, metal, 0x222222))
+    reach = 1.4
+  } else if (kind === 'ranged') {
+    const curve = new THREE.CatmullRomCurve3([[-0.2, -0.56], [-0.04, -0.42], [0.03, -0.18], [0, 0], [0.03, 0.18], [-0.04, 0.42], [-0.2, 0.56]].map(([x, y]) => new THREE.Vector3(x, y, 0)))
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.017, 6), new THREE.MeshPhongMaterial({ color: wood, shininess: 20 })))
+    const grip = bar(0.024, 0.12, leather, 0); grip.rotation.z = 0; group.add(grip)
+    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.2, -0.56, 0), new THREE.Vector3(-0.2, 0.56, 0)]), new THREE.LineBasicMaterial({ color: 0xe8dcc0 })))
+    reach = 0.1
+  }
   return { group, reach }
 }
 
@@ -183,5 +223,6 @@ export class BlockPerformer implements Performer {
     this.figure.pose(d)
     this.figure.fall(Math.pow(Math.max(0, (p - 0.25) / 0.75), 2))
   }
+  kneel(p: number) { this.figure.pose({ ...REST, legF: 1.1 * p, legB: -0.3 * p, torso: 0.45 * p, head: 0.4 * p, hop: -10 * p }) }
   dispose() { this.figure.dispose() }
 }

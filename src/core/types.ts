@@ -103,6 +103,12 @@ export interface Transport {
   /** Resolves with the next move from the remote side (queued if it arrived early). */
   nextMove(): Promise<MoveMsg>
   close(): void
+  /** Optional (online): tell the other side we give up, and hear when a side does. */
+  resign?(): void
+  onResign?: (side: Color) => void
+  /** Online timed games: the relay keeps the official time and calls the flag. */
+  onClock?: (state: { w: number; b: number; running: Color | null }) => void
+  onFlag?: (side: Color) => void
 }
 
 /** Everything visual. Swap implementations (DOM, Pixi, Three...) without touching the core. */

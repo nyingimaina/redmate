@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js'
 import type { Move } from 'chess.js'
+import type { ChessClock } from './clock'
 import { isValidFinisher, pickFinisher } from './finishers'
 import { generateRoster } from './roster'
 import type {
@@ -20,6 +21,10 @@ export interface GameOptions {
   maxPlies?: number
   /** Moves already played (rejoining an online room). Replayed silently, no animations. */
   history?: MoveMsg[]
+  /** Timed game. Runs only while a move is awaited (never during animations), from Black's first turn on. */
+  clock?: ChessClock
+  /** True when the other end of the transport keeps time (online): then we never call a flag ourselves. */
+  remoteClock?: boolean
   /** Defaults to generateRoster(seed): every client derives the same characters from the seed. */
   roster?: Roster
 }
@@ -47,6 +52,12 @@ export class Game {
   readonly roster: Roster
   readonly log: GameEvent[] = []
   private stopped = false
+  /** The side that gave up, and the hook that wakes the game loop when it happens. */
+  private gaveUp?: Color
+  private wake!: () => void
+  private flagged?: Color
+  private flagTimer?: ReturnType<typeof setTimeout>
+  private readonly resignation = new Promise<void>((r) => { this.wake = r })
   /** Which character stands on which square; follows pieces through moves, captures, castling. */
   private ids = new Map<Square, string>()
 
@@ -62,11 +73,55 @@ export class Game {
     }
     const remote = (['w', 'b'] as Color[]).filter((c) => opts.seats[c] === 'remote')
     if (remote.length && !opts.transport) throw new Error('remote seat needs a transport')
+    if (opts.transport) {
+      opts.transport.onResign = (side) => this.concede(side)
+      opts.transport.onClock = (state) => opts.clock?.sync(state)
+      opts.transport.onFlag = (side) => this.flag(side)
+    }
     opts.transport?.start(this.chess.fen(), remote)
+  }
+
+  /** A local player gives up `side`. Ignored once the game is decided. */
+  resign(side: Color) {
+    if (this.gaveUp || this.stopped || this.chess.isGameOver()) return
+    this.opts.transport?.resign?.()
+    this.concede(side)
+  }
+
+  private concede(side: Color) {
+    if (this.gaveUp || this.flagged || this.chess.isGameOver()) return
+    this.gaveUp = side
+    this.wake()
+  }
+
+  get clock() { return this.opts.clock }
+
+  private flag(side: Color) {
+    if (this.gaveUp || this.flagged || this.chess.isGameOver()) return
+    this.flagged = side
+    this.wake()
+  }
+
+  private startClock(turn: Color) {
+    const { clock, remoteClock } = this.opts
+    if (!clock || this.chess.history().length === 0) return // White's first move is free
+    if (remoteClock) return
+    clock.start(turn)
+    this.flagTimer = setTimeout(() => this.flag(turn), clock.remaining(turn))
+  }
+
+  private stopClock(turn: Color, moved: boolean) {
+    const { clock, remoteClock } = this.opts
+    clearTimeout(this.flagTimer)
+    if (!clock || remoteClock) return
+    if (moved && this.chess.history().length > 0) clock.moved(turn)
+    else clock.stop()
   }
 
   stop() {
     this.stopped = true
+    clearTimeout(this.flagTimer)
+    this.opts.clock?.stop()
     this.opts.transport?.close()
   }
 
@@ -88,11 +143,14 @@ export class Game {
       presenter.setStatus(`${turn === 'w' ? 'White' : 'Black'} to move${this.chess.inCheck() ? ' - CHECK' : ''}`)
       let msg: MoveMsg
       let local = seats[turn] === 'local'
+      this.startClock(turn)
 
       if (local) {
         const legal = this.legalMoves()
-        const pick = await presenter.pickMove(legal, turn, this.chess.fen())
+        const pick = await Promise.race([presenter.pickMove(legal, turn, this.chess.fen()), this.resignation])
         if (this.stopped) return last
+        if (!pick) { this.stopClock(turn, false); continue } // resigned or out of time while choosing
+        this.stopClock(turn, true)
         const m = this.findMove(pick)
         if (!m) throw new Error('presenter returned an illegal move')
         msg = { from: pick.from, to: pick.to, promotion: pick.promotion }
@@ -100,8 +158,11 @@ export class Game {
           msg.finisherId = pickFinisher(this.seed, this.chess.history().length + 1, this.weaponClassAt(m.from), m.captured as PieceType)
         }
       } else {
-        msg = await transport!.nextMove()
+        const theirs = await Promise.race([transport!.nextMove(), this.resignation])
         if (this.stopped) return last
+        if (!theirs) { this.stopClock(turn, false); continue }
+        this.stopClock(turn, true)
+        msg = theirs
       }
 
       const ev = this.apply(msg)
@@ -227,6 +288,17 @@ export class Game {
 
   private gameOver(): GameEvent | null {
     const c = this.chess
+    if (this.flagged) {
+      const winner: Color = this.flagged === 'w' ? 'b' : 'w'
+      // Out of time against a bare king is a draw: there is nothing left to mate with.
+      const bare = c.board().flat().filter((p) => p?.color === winner).length === 1
+      const loserKing = bare ? undefined : this.kingSquare(this.flagged)
+      return { kind: 'gameover', result: bare ? 'draw' : winner, reason: 'time', ...(loserKing ? { loserKing } : {}), boardAfter: boardOf(c, this.ids) }
+    }
+    if (this.gaveUp) {
+      const loserKing = this.kingSquare(this.gaveUp)
+      return { kind: 'gameover', result: this.gaveUp === 'w' ? 'b' : 'w', reason: 'resignation', ...(loserKing ? { loserKing } : {}), boardAfter: boardOf(c, this.ids) }
+    }
     if (!c.isGameOver()) return null
     const boardAfter = boardOf(c, this.ids)
     if (c.isCheckmate()) {

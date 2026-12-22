@@ -19,6 +19,8 @@ export interface RigKey {
   j?: Partial<JointValues>
 }
 export interface Clip {
+  /** What the movement is, for providers that pick a canned animation instead of joint angles. */
+  kind?: 'attack' | 'death' | 'cheer' | 'mourn'
   keys: RigKey[]
 }
 

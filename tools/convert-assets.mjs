@@ -81,7 +81,7 @@ function pruneGlb(src, dst, keep) {
 
 fs.mkdirSync(path.join(OUT, 'anim'), { recursive: true })
 pruneGlb(path.join(RAW, 'ual1', 'Universal Animation Library[Standard]', 'Unreal-Godot', 'UAL1_Standard.glb'), path.join(OUT, 'anim', 'ual1.glb'),
-  ['Idle_Loop', 'Walk_Loop', 'Sword_Idle', 'Sword_Attack', 'Punch_Cross', 'Spell_Simple_Shoot', 'Pistol_Shoot', 'Hit_Chest', 'Death01'])
+  ['Idle_Loop', 'Walk_Loop', 'Sword_Idle', 'Sword_Attack', 'Punch_Cross', 'Spell_Simple_Shoot', 'Pistol_Shoot', 'Hit_Chest', 'Death01', 'Fixing_Kneeling'])
 pruneGlb(path.join(RAW, 'ual2', 'Universal Animation Library 2[Standard]', 'Unreal-Godot', 'UAL2_Standard.glb'), path.join(OUT, 'anim', 'ual2.glb'),
   ['Sword_Regular_A', 'Sword_Regular_B', 'Melee_Hook', 'OverhandThrow', 'Hit_Knockback'])
 

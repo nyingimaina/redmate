@@ -253,5 +253,10 @@ export class Human implements Performer {
     const w = Math.min(1, p * 5)
     this.set([['Idle_Loop', this.loop('Idle_Loop', worldMs / 1000), 1 - w], ['Death01', p * d, w]])
   }
+  kneel(p: number) {
+    // Frame held early in the clip: down on one knee, hands still.
+    const w = p * p * (3 - 2 * p)
+    this.set([['Idle_Loop', 0, 1 - w], ['Fixing_Kneeling', 0.4, w]])
+  }
   dispose() { this.mixer.stopAllAction() }
 }

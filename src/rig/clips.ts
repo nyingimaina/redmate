@@ -33,6 +33,11 @@ export const REACTION_CLIPS: Record<'cheer' | 'mourn', Clip> = {
   mourn: { keys: [k(0, { torso: 0.35, head: 0.55, armF: -0.4, armB: -0.4, hop: -4 }), k(0.5, { torso: 0.42, head: 0.62, armF: -0.5, armB: -0.5, hop: -5 }), k(1, { torso: 0.35, head: 0.55, armF: -0.4, armB: -0.4, hop: -4 })] },
 }
 
+for (const c of Object.values(ATTACK_CLIPS)) c.kind = 'attack'
+for (const c of Object.values(DEATH_CLIPS)) c.kind = 'death'
+REACTION_CLIPS.cheer.kind = 'cheer'
+REACTION_CLIPS.mourn.kind = 'mourn'
+
 const ATTACK_FALLBACK: Record<WeaponClass, string> = { blade: 'slash', blunt: 'smash', polearm: 'lance', ranged: 'shoot', unarmed: 'throttle' }
 const DEATH_FALLBACK = 'collapse'
 

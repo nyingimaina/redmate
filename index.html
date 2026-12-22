@@ -12,6 +12,7 @@
     <div id="bar">
       <h1 id="title">%GAME_NAME%</h1>
       <button id="new" title="Start a new game">New game</button>
+      <button id="resign" aria-label="Resign" title="Resign">&#9873;</button>
       <button id="movesbtn" aria-label="Moves" title="Move list" aria-expanded="false">&#9776;</button>
       <button id="gear" aria-label="Settings" title="Settings" aria-expanded="false">&#9881;</button>
     </div>
@@ -32,13 +33,14 @@
         <label>AI
           <select id="depth"><option value="1">Easy</option><option value="2" selected>Normal</option><option value="3">Hard (slow)</option></select>
         </label>
+        <label title="Time each side gets. Online rooms use the choice of whoever opened them.">Clock <select id="clock"></select></label>
         <label id="roomlbl" hidden>Room <input id="room" size="8" maxlength="32" placeholder="auto" /></label>
         <span id="net"></span>
       </section>
       <section>
         <h2>Look</h2>
         <label>Renderer
-          <select id="renderer"><option value="dom">DOM</option><option value="pixi">Pixi (2D tokens)</option><option value="rig">Pixi (characters, prototype)</option></select>
+          <select id="renderer"><option value="dom">DOM</option><option value="pixi">Pixi (2D tokens)</option><option value="rig">Pixi (2D soldiers)</option></select>
         </label>
         <label>Gore
           <select id="gore"><option value="full">Full</option><option value="cartoon">Cartoon</option><option value="off">Off</option></select>
@@ -47,13 +49,15 @@
           <select id="pack"><option value="real">Historical</option><option value="scifi">Sci-fi</option></select>
         </label>
         <label class="chk"><input type="checkbox" id="skipall" /> Always skip animations</label>
-        <label class="chk"><input type="checkbox" id="cine" checked /> 3D finishing scene (trial)</label>
+        <label class="chk"><input type="checkbox" id="cine" checked /> 3D end-of-game scene</label>
+        <label class="chk"><input type="checkbox" id="reel" checked /> Replay recent moves first</label>
         <button id="cinepreview" type="button">Preview 3D scene</button>
       </section>
       <section>
         <h2>Sound</h2>
         <label class="chk" title="Sound effects"><input type="checkbox" id="sound" checked /> Sound effects <input type="range" id="vol" min="0" max="100" value="70" aria-label="Volume" /></label>
         <label class="chk" title="Adaptive soundtrack: builds as the game nears checkmate"><input type="checkbox" id="music" checked /> Music <input type="range" id="mvol" min="0" max="100" value="45" aria-label="Music volume" /></label>
+        <label class="chk" title="Phone only"><input type="checkbox" id="haptics" checked /> Vibration (phones)</label>
       </section>
     </div>
     <div id="movelist">

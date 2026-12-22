@@ -3,18 +3,26 @@
 //
 //   C->S {t:'join', room, token?}          S->C {t:'joined', color, seed, token, moves, opponent}
 //   C->S {t:'move', move, n}               S->C {t:'move', move, n}          (to the other seat)
+//   C->S {t:'resign'}                      S->C {t:'resigned', side}         (to the other seat)
 //                                          S->C {t:'opp', connected}
 //                                          S->C {t:'error', reason}
 import { randomUUID } from 'node:crypto'
 import { Chess } from 'chess.js'
 import { WebSocketServer, WebSocket } from 'ws'
 import { GAME_NAME } from '../src/config'
+import { ChessClock, parseControl } from '../src/core/clock'
 
 type Color = 'w' | 'b'
 interface Move { from: string; to: string; promotion?: string; finisherId?: string }
 interface Room {
   chess: Chess
   moves: Move[]
+  resigned?: Color
+  /** Chosen by whoever opened the room. The relay's clock is the official one. */
+  tc: string
+  clock?: ChessClock
+  flagged?: Color
+  flagTimer?: ReturnType<typeof setTimeout>
   seed: number
   tokens: Partial<Record<Color, string>>
   sockets: Partial<Record<Color, WebSocket>>
@@ -22,6 +30,8 @@ interface Room {
 }
 
 const rooms = new Map<string, Room>()
+/** Free time after a capture, so the other side's finisher animation does not eat their clock. */
+const ANIMATION_GRACE_MS = 3000
 const ROOM_RE = /^[a-z0-9-]{1,32}$/
 const SQ_RE = /^[a-h][1-8]$/
 
@@ -36,6 +46,26 @@ function sanitize(m: any): Move | null {
   if (typeof m.promotion === 'string' && /^[qrbn]$/.test(m.promotion)) out.promotion = m.promotion
   if (typeof m.finisherId === 'string' && /^\d{1,2}\.\d{1,2}$/.test(m.finisherId)) out.finisherId = m.finisherId
   return out
+}
+
+/** `mover` has moved: bank their increment, start the other side, and arm its flag. */
+function tickClock(room: Room, mover: Color, captured: boolean) {
+  const { clock, chess } = room
+  if (!clock) return
+  clearTimeout(room.flagTimer)
+  if (room.moves.length > 0) clock.moved(mover) // White's first move is free
+  if (chess.isGameOver()) clock.stop()
+  else {
+    const next = other(mover)
+    const grace = captured ? ANIMATION_GRACE_MS : 0
+    clock.start(next)
+    room.flagTimer = setTimeout(() => {
+      room.flagged = next
+      clock.stop()
+      for (const ws of Object.values(room.sockets)) send(ws, { t: 'flag', side: next, clock: clock.state() })
+    }, clock.remaining(next) + grace)
+  }
+  queueMicrotask(() => { for (const ws of Object.values(room.sockets)) send(ws, { t: 'clock', clock: clock.state() }) })
 }
 
 export async function startServer(port = 8787, host = '127.0.0.1') {
@@ -57,7 +87,9 @@ export async function startServer(port = 8787, host = '127.0.0.1') {
         if (!ROOM_RE.test(name)) return send(ws, { t: 'error', reason: 'bad room code' })
         let r = rooms.get(name)
         if (!r) {
-          r = { chess: new Chess(), moves: [], seed: (Math.random() * 2 ** 32) >>> 0, tokens: {}, sockets: {}, touched: Date.now() }
+          r = { chess: new Chess(), moves: [], seed: (Math.random() * 2 ** 32) >>> 0, tc: parseControl(msg.tc) ? String(msg.tc) : '', tokens: {}, sockets: {}, touched: Date.now() }
+          const control = parseControl(r.tc)
+          if (control) r.clock = new ChessClock(control)
           rooms.set(name, r)
         }
         // Reclaim a seat by token, else take a free one (random side for the first player).
@@ -74,12 +106,23 @@ export async function startServer(port = 8787, host = '127.0.0.1') {
         room = r
         color = c
         r.touched = Date.now()
-        send(ws, { t: 'joined', color: c, seed: r.seed, token: r.tokens[c], moves: r.moves, opponent: !!r.sockets[other(c)] })
+        send(ws, { t: 'joined', color: c, seed: r.seed, token: r.tokens[c], moves: r.moves, resigned: r.resigned, flagged: r.flagged, tc: r.tc, clock: r.clock?.state(), opponent: !!r.sockets[other(c)] })
         send(r.sockets[other(c)], { t: 'opp', connected: true })
         return
       }
 
+      if (msg.t === 'resign' && room && color) {
+        if (room.resigned || room.flagged || room.chess.isGameOver()) return
+        room.clock?.stop()
+        clearTimeout(room.flagTimer)
+        room.resigned = color
+        room.touched = Date.now()
+        send(room.sockets[other(color)], { t: 'resigned', side: color })
+        return
+      }
+
       if (msg.t === 'move' && room && color) {
+        if (room.resigned || room.flagged) return send(ws, { t: 'error', reason: 'game is over' })
         const m = sanitize(msg.move)
         const n = Number(msg.n)
         if (!m) return send(ws, { t: 'error', reason: 'malformed move' })
@@ -87,7 +130,8 @@ export async function startServer(port = 8787, host = '127.0.0.1') {
         if (n !== room.moves.length + 1) return send(ws, { t: 'error', reason: 'out of order' })
         if (room.chess.turn() !== color) return send(ws, { t: 'error', reason: 'not your turn' })
         try {
-          room.chess.move({ from: m.from, to: m.to, promotion: m.promotion })
+          const done = room.chess.move({ from: m.from, to: m.to, promotion: m.promotion })
+          tickClock(room, color, !!done.captured)
         } catch {
           return send(ws, { t: 'error', reason: 'illegal move' })
         }
