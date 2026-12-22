@@ -1,6 +1,6 @@
 {
   "appId": "dev.workingtitle.chess",
-  "appName": "Kings Bleed",
+  "appName": "Redmate",
   "webDir": "dist",
   "android": {
     "allowMixedContent": true,
