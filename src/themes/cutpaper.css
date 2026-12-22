@@ -1,6 +1,6 @@
-/* Bass: after Saul Bass's film titles and posters. Flat vermilion, black and cream; shapes cut with
+/* Cut Paper: the manner of mid-century film posters. Flat vermilion, black and cream; shapes cut with
    scissors so nothing is quite square; tall type set crooked; jagged black cut-outs at the edges. */
-:root[data-style=bass] {
+:root[data-style=cutpaper] {
   --bg: #14110f; --surface: #efe4c9; --raised: #e2d3ae; --line: #14110f; --text: #efe4c9; --muted: #c9b99a; --accent: #e8491d; --accent-fill: #cf3c13; --title: #efe4c9; --lead-tint: var(--accent);
   --ink: #14110f; --cream: #efe4c9; --cut: #cf3c13;
   &[data-theme=light] { --bg: #e3641f; --text: #14110f; --muted: #3d2414; --accent: #14110f; --accent-fill: #14110f; --title: #14110f; --cut: #14110f; }
@@ -57,4 +57,14 @@
   & .sheet-row { border-radius: 0; clip-path: none; }
   & .bc-banner, & .cine-panel b { font-family: 'Roboto Condensed', 'Bahnschrift Condensed', 'sans-serif-condensed', 'Arial Narrow', sans-serif; font-weight: 800; }
   & .cine-panel { border-radius: 0; border: 0; border-top: 10px solid #cf3c13; }
+
+  /* pieces: each on its own scrap of paper, cut and dropped a little differently */
+  & .bc-piece { font-size: min(6.4vw, 5.6vh, 40px); text-shadow: none; }
+  @media (min-width: 700px) { & .bc-piece { font-size: clamp(24px, 4.6vw, 42px); } }
+  & .bc-piece::before, & .bc-piece::after { content: ''; position: absolute; inset: 6%; z-index: -1; rotate: var(--tip, 3deg); clip-path: polygon(8% 4%, 96% 0, 88% 46%, 100% 94%, 48% 88%, 3% 100%, 11% 52%, 0 14%); }
+  & .bc-piece::after { z-index: -2; translate: 3px 3px; background: #e8a21c; }
+  & .bc-piece::before { background: #f7efd9; }
+  & .bc-piece.white { color: #14110f; } & .bc-piece.black { color: #efe4c9; } & .bc-piece.black::before { background: #14110f; }
+  & .bc-piece[data-p=k] { --tip: -7deg; } & .bc-piece[data-p=q] { --tip: 6deg; } & .bc-piece[data-p=r] { --tip: -2deg; }
+  & .bc-piece[data-p=b] { --tip: 9deg; } & .bc-piece[data-p=n] { --tip: -10deg; }
 }

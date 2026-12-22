@@ -1,6 +1,6 @@
-/* Rams: after Dieter Rams' work for Braun. Bone or graphite, hairlines, small quiet type, round keys,
+/* Instrument: the manner of mid-century product design. Bone or graphite, hairlines, small quiet type, round keys,
    one orange thing at a time, and a speaker grille of punched dots. Nothing decorates. */
-:root[data-style=rams] {
+:root[data-style=instrument] {
   --bg: #1c1d1c; --surface: #262725; --raised: #31322f; --line: #454641; --text: #e9e7e0; --muted: #98988f; --accent: #f26a1b; --accent-fill: #d9560b; --title: #e9e7e0; --lead-tint: var(--accent);
   &[data-theme=light] { --bg: #e6e3da; --surface: #f1efe8; --raised: #dad6cb; --line: #bdb9ad; --text: #222320; --muted: #6b6a62; --accent: #d9560b; --accent-fill: #c94d05; --title: #222320; }
 
@@ -41,4 +41,12 @@
   & .sheet, & .bc-promo, & .lobby .box { border-radius: 8px 8px 0 0; box-shadow: none; }
   & .sheet-row { border-radius: 0; border-bottom: 1px solid var(--line); } & .sheet-row.on { border-color: var(--accent); }
   & .bc-banner, & .cine-panel b { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; letter-spacing: -.01em; }
+
+  /* pieces: flat counters, like the keys below; the king carries the orange dot */
+  & .bc-piece { font-size: min(6.4vw, 5.6vh, 40px); text-shadow: none; }
+  @media (min-width: 700px) { & .bc-piece { font-size: clamp(24px, 4.6vw, 42px); } }
+  & .bc-piece::before { content: ''; position: absolute; inset: 8%; border-radius: 50%; z-index: -1; border: 1px solid #55564f; background: #f6f4ee; }
+  & .bc-piece.white { color: #222320; } & .bc-piece.black { color: #eeece5; }
+  & .bc-piece.black::before { background: #222320; border-color: #d9d6cc; }
+  & .bc-piece[data-p=k]::after { content: ''; position: absolute; top: 9%; right: 9%; width: 20%; height: 20%; border-radius: 50%; background: #f26a1b; }
 }

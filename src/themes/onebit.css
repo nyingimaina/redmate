@@ -1,6 +1,6 @@
-/* Kare: after Susan Kare's first Macintosh. Two colours only, hard one-pixel thinking drawn at 2px,
+/* One-Bit: the manner of early monochrome desktops. Two colours only, hard one-pixel thinking drawn at 2px,
    dithered grounds, a striped title bar, and inversion as the only highlight. Dark mode swaps ink and paper. */
-:root[data-style=kare] {
+:root[data-style=onebit] {
   --ink: #f4f4ef; --paper: #0c0c0c;
   &[data-theme=light] { --ink: #0c0c0c; --paper: #fbfbf6; }
   & { --bg: #0c0c0c; --surface: var(--paper); --raised: var(--paper); --line: var(--ink); --text: var(--ink); --muted: var(--ink); --accent: var(--ink); --accent-fill: var(--ink); --title: var(--ink); --lead-tint: var(--ink); --glow: transparent; }
@@ -61,4 +61,9 @@
   & .cine-panel { border-radius: 0; border: 2px solid #fff; background: #000; }
   & .cine-panel b { font-family: 'Monaco', 'Consolas', monospace; color: #fff; letter-spacing: 0; }
   & .cine-actions button { background: #000; color: #fff; border-color: #fff; box-shadow: 2px 2px 0 #fff; border-radius: 8px; }
+
+  /* pieces: pure black and white with a hard outline, standing on a dithered shadow */
+  & .bc-piece.white { color: #fff; text-shadow: 2px 0 #000, -2px 0 #000, 0 2px #000, 0 -2px #000, 1.5px 1.5px #000, -1.5px 1.5px #000, 1.5px -1.5px #000, -1.5px -1.5px #000; }
+  & .bc-piece.black { color: #000; text-shadow: 2px 0 #fff, -2px 0 #fff, 0 2px #fff, 0 -2px #fff, 1.5px 1.5px #fff, -1.5px 1.5px #fff, 1.5px -1.5px #fff, -1.5px -1.5px #fff; }
+  & .bc-piece::before { content: ''; position: absolute; left: 18%; right: 10%; bottom: 7%; height: 12%; z-index: -1; background: repeating-conic-gradient(#000 0 25%, transparent 0 50%) 0 0 / 4px 4px; }
 }

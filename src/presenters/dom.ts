@@ -241,6 +241,7 @@ export class DomPresenter implements StyledPresenter {
     const el = document.createElement('div')
     el.className = `bc-piece ${p.color === 'w' ? 'white' : 'black'}`
     el.textContent = GLYPH[p.type] + '\uFE0E'
+    el.dataset.p = p.type // styles may dress each rank differently
     el.dataset.sq = sq
     const ch = p.id ? this.roster?.characters[p.id] : undefined
     if (ch) el.title = `${ch.name} · ${ch.cultureName} · ${this.pack === 'scifi' ? ch.weapon.scifi : ch.weapon.real}`
