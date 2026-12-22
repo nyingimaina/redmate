@@ -109,6 +109,22 @@ const SOLDIER_ATTACK: Record<WeaponClass, string> = { blade: 'Sword_Regular_A', 
 
 interface Link { src: THREE.Object3D; dst: THREE.Object3D; srcRestInv: THREE.Quaternion; dstAligned: THREE.Quaternion }
 
+/**
+ * Dress a king as their chess piece come to life: ivory or ebony, keeping only the light and shade
+ * of the uniform (its camouflage colours would clash with the carved pieces around them).
+ */
+function carved(mat: THREE.MeshLambertMaterial, side: 'w' | 'b') {
+  mat.color.set(side === 'w' ? 0xf4ead4 : 0x3b2a31)
+  mat.emissive.set(side === 'w' ? 0x1c1810 : 0x10060a)
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      #ifdef USE_MAP
+        float shade = dot(texture2D(map, vMapUv).rgb, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb *= 0.55 + 1.6 * sqrt(shade);
+      #endif`)
+  }
+}
+
 export class Human implements Performer {
   readonly root = new THREE.Group()
   readonly tip = new THREE.Object3D()
@@ -139,8 +155,8 @@ export class Human implements Performer {
     const { model, maps } = kit.bodies[look.gender]
     const body = SkeletonUtils.clone(model) as THREE.Group
     const team = TEAM[look.side]
-    // One uniform, two armies: ivory for White, red for Black, and stronger still for the kings.
-    const [r, g, b] = look.side === 'w' ? (king ? [2.3, 2.15, 1.75] : [1.9, 1.75, 1.35]) : king ? [0.75, 0.1, 0.12] : [0.5, 0.2, 0.22]
+    // One uniform, two armies: ivory for White, red for Black. The kings wear the board's own colours.
+    const [r, g, b] = look.side === 'w' ? [1.9, 1.75, 1.35] : [0.5, 0.2, 0.22]
     const tint = new THREE.Color().setRGB(r!, g!, b!)
     body.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return
@@ -150,7 +166,10 @@ export class Human implements Performer {
         const part = PARTS.find((p) => n.includes(p === 'equipment' ? 'equip' : p))
         const mat = new THREE.MeshLambertMaterial({ map: part ? maps[part] : maps.body, name: old.name })
         if (n.includes('opacity')) mat.visible = false // hair/lash cards: their alpha texture isn't shipped
-        if (part !== 'head' && part !== 'knife') mat.color.copy(tint)
+        if (part !== 'head' && part !== 'knife') {
+          if (king) carved(mat, look.side)
+          else mat.color.copy(tint)
+        }
         return mat
       }
       o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material)
@@ -430,6 +449,7 @@ export class Human implements Performer {
         if (uv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
         geo.computeVertexNormals()
         const copy = material.clone() as THREE.MeshLambertMaterial
+        copy.onBeforeCompile = material.onBeforeCompile // clone() leaves the recolouring behind
         copy.side = THREE.DoubleSide
         piece.add(new THREE.Mesh(geo, copy))
       }
