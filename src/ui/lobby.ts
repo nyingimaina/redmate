@@ -1,9 +1,13 @@
 // Finding an opponent, with as few taps as the platform allows. Nearby phones: tap a name, they tap
-// Accept. Anything else: an invite code out, a reply code back.
+// Accept. Anyone with internet: one link, one tap. No internet: a code out, a reply code back.
+import { Capacitor } from '@capacitor/core'
 import { invite, join } from '../net/webrtc'
+import { meetAsGuest, meetAsHost, type Meeting } from '../net/meet'
+import { newWords, spoken, wordsFrom } from '../net/words'
+import { DOWNLOAD_URL, STORE_URLS } from '../config'
 import { findPlayers, nearbyAvailable } from '../net/nearby'
 import type { Link } from '../net/link'
-import { codeFrom, inviteText, replyText, share } from './share'
+import { codeFrom, inviteText, linkText, replyText, share } from './share'
 
 const NAME_KEY = 'bc:name'
 let shut: (() => void) | undefined
@@ -16,7 +20,8 @@ export function playerName() {
 
 export const closeLobby = () => shut?.()
 
-export function openLobby(connected: (link: Link, host: boolean) => void) {
+/** `invited`: the words from a link someone tapped. */
+export function openLobby(connected: (link: Link, host: boolean, remote: boolean) => void, invited?: string) {
   closeLobby()
   const cleanups: (() => void)[] = []
   const root = document.createElement('div')
@@ -27,12 +32,22 @@ export function openLobby(connected: (link: Link, host: boolean) => void) {
     <header><b>Play a friend</b><button type="button" data-a="close" aria-label="Close">&#10005;</button></header>
     <label>Your name <input data-f="name" maxlength="20"></label>
     <section data-s="nearby" hidden><h3>Nearby, on the same Wi-Fi or hotspot</h3><div data-f="players">Looking...</div><div data-f="ask"></div></section>
-    <section><h3>With a code</h3>
+    <section data-s="link"><h3>Anywhere with internet</h3>
+      <div class="row"><button type="button" data-a="send">Send an invite link</button></div>
+      <p data-f="words" class="words" hidden></p>
+      <div class="row"><input data-f="typed" placeholder="Or type the words you were given" autocapitalize="off" autocomplete="off" spellcheck="false"><button type="button" data-a="enter">Join</button></div>
+    </section>
+    <section data-s="invited" hidden><h3>You are invited</h3>
+      <p data-f="theirs" class="words"></p>
+      <div class="row" data-f="ways"></div>
+      <p class="get" data-f="get"></p>
+    </section>
+    <p data-f="status" role="status"></p>
+    <details><summary>No internet? Use a code</summary>
       <div class="row"><button type="button" data-a="invite">Invite</button><button type="button" data-a="join">I have an invite</button></div>
       <textarea data-f="code" rows="3" hidden spellcheck="false"></textarea>
       <div class="row"><button type="button" data-a="go" hidden></button></div>
-    </section>
-    <p data-f="status" role="status"></p>
+    </details>
   </div>`
   document.body.appendChild(root)
   const q = <T extends HTMLElement>(s: string) => root.querySelector<T>(s)!
@@ -46,10 +61,10 @@ export function openLobby(connected: (link: Link, host: boolean) => void) {
     root.remove()
   }
   shut = close
-  const done = (link: Link, host: boolean) => {
+  const done = (link: Link, host: boolean, remote = false) => {
     cleanups.length = 0 // the line is in use now: nothing to cancel
     close()
-    connected(link, host)
+    connected(link, host, remote)
   }
   q('[data-a=close]').onclick = close
 
@@ -86,6 +101,54 @@ export function openLobby(connected: (link: Link, host: boolean) => void) {
     void look().catch((e) => say(`Nearby play unavailable: ${e.message}`))
     name.onchange = () => { localStorage.setItem(NAME_KEY, name.value.trim()); void look() }
   } else name.onchange = () => localStorage.setItem(NAME_KEY, name.value.trim())
+
+  // ---- links ----
+  let meeting: Meeting | undefined
+  const meet = (next: Meeting, host: boolean) => {
+    meeting?.cancel()
+    meeting = next
+    cleanups.push(next.cancel)
+    next.link.then((link) => { if (shut === close) done(link, host, true); else link.close() }, (e) => { if (meeting === next) say(e.message) })
+  }
+  const knock = (words: string) => {
+    say('Finding your friend...')
+    meet(meetAsGuest(words), false)
+  }
+  q('[data-a=send]').onclick = async () => {
+    const words = newWords(), shown = q('[data-f=words]')
+    shown.hidden = false
+    shown.textContent = spoken(words)
+    say('Waiting for your friend. Keep this open.')
+    meet(meetAsHost(words), true)
+    const offer = async () => { if ((await share(linkText(words))) === 'copied') say('Link copied. Send it, then keep this open.') }
+    shown.title = 'Tap to share again'
+    shown.onclick = () => void offer()
+    await offer()
+  }
+  q('[data-a=enter]').onclick = () => {
+    const words = wordsFrom(q<HTMLInputElement>('[data-f=typed]').value)
+    if (words) knock(words)
+    else say('Those words are not an invite. Check the spelling.')
+  }
+  if (invited) {
+    q('[data-s=link]').hidden = q('details').hidden = true
+    q('[data-s=invited]').hidden = false
+    q('[data-f=theirs]').textContent = spoken(invited)
+    const ways = q('[data-f=ways]')
+    const way = (label: string, go: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = go; ways.append(b) }
+    const inBrowser = !Capacitor.isNativePlatform()
+    if (inBrowser && /android/i.test(navigator.userAgent)) {
+      // The app if they have it; the download page if they do not.
+      way('Open in the app', () => { location.href = `intent://join/${invited}#Intent;scheme=redmate;package=com.storynyingi.redmate;S.browser_fallback_url=${encodeURIComponent(DOWNLOAD_URL)};end` })
+      way('Play here', () => { ways.replaceChildren(); knock(invited) })
+    } else knock(invited)
+    if (inBrowser) {
+      for (const { label, url } of [{ label: 'Get the Android app', url: DOWNLOAD_URL }, ...STORE_URLS]) {
+        const a = document.createElement('a'); a.href = url; a.textContent = label; a.target = '_blank'; a.rel = 'noopener'
+        q('[data-f=get]').append(a)
+      }
+    }
+  }
 
   // ---- codes ----
   // Shows the message, opens the share sheet at once, and again whenever the message is tapped.

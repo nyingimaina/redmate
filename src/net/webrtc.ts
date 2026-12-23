@@ -3,24 +3,29 @@
 // (same Wi-Fi or hotspot, and some IPv6 networks), not across every internet connection.
 import type { Link } from './link'
 
-async function squeeze(text: string) {
+export async function squeeze(text: string) {
   const bytes = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
-async function unsqueeze(code: string) {
+export async function unsqueeze(code: string) {
   const bin = atob(code.trim().replace(/-/g, '+').replace(/_/g, '/'))
   const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0))
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()
 }
 
-/** The local description once all addresses are gathered, packed into a short code. */
-async function codeFor(pc: RTCPeerConnection) {
+/** Waits until the connection knows its addresses (or gives up waiting after a few seconds). */
+export async function gathered(pc: RTCPeerConnection) {
   if (pc.iceGatheringState !== 'complete') {
     await new Promise<void>((done) => {
       const timer = setTimeout(done, 3000)
       pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(timer); done() } })
     })
   }
+}
+
+/** The local description once all addresses are gathered, packed into a short code. */
+async function codeFor(pc: RTCPeerConnection) {
+  await gathered(pc)
   return squeeze(JSON.stringify(pc.localDescription))
 }
 
@@ -37,7 +42,7 @@ function linkFor(pc: RTCPeerConnection, channel: RTCDataChannel): Link {
   pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'failed') link.onClose?.() })
   return link
 }
-const opened = (pc: RTCPeerConnection, channel: RTCDataChannel) => new Promise<Link>((resolve, reject) => {
+export const opened = (pc: RTCPeerConnection, channel: RTCDataChannel) => new Promise<Link>((resolve, reject) => {
   const link = linkFor(pc, channel)
   if (channel.readyState === 'open') return resolve(link)
   channel.onopen = () => resolve(link)

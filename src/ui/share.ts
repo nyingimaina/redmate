@@ -1,9 +1,12 @@
 // The invite as a message a friend can act on, sent through the phone's share sheet where there is one.
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { DOWNLOAD_URL, GAME_NAME } from '../config'
+import { DOWNLOAD_URL, GAME_NAME, PLAY_URL } from '../config'
 
 const Nearby = registerPlugin<{ share(o: { text: string }): Promise<void> }>('Nearby')
 const TAG = 'WTC1:'
+
+/** The one-tap invitation: short enough to read out. */
+export const linkText = (words: string) => `Play me at ${GAME_NAME}: ${PLAY_URL}#${words}`
 
 export const inviteText = (code: string) =>
   `Play me at ${GAME_NAME}! Copy this whole message, open the game, tap Friend, then "I have an invite".\n${TAG}${code}\nNo game yet? Get it free for Android: ${DOWNLOAD_URL}`

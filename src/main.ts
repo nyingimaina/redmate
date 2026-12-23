@@ -16,6 +16,8 @@ import { humanPace } from './transport/pace'
 import { createWorkerEngine } from './transport/workerEngine'
 import { PeerSession, type Deal, type Speakers } from './transport/peer'
 import { agree, type Celebrate, type Finish } from './cine/agree'
+import { wordsFrom } from './net/words'
+import { offerUpdate } from './ui/update'
 import { closeLobby, openLobby } from './ui/lobby'
 import { Sfx } from './audio/engine'
 import { moodOf } from './audio/mood'
@@ -378,8 +380,8 @@ let mine: Color = 'w' // the side this device plays (not used in hot-seat)
 let startedAt = 0
 
 /** One tap from here to a game: find an opponent, then the inviter deals. */
-function connectDevice() {
-  openLobby((link, host) => {
+function connectDevice(invited?: string) {
+  openLobby((link, host, remote) => {
     session?.close()
     session = new PeerSession(link, host, settleFinish)
     session.onGame = (deal, transport) => {
@@ -397,8 +399,9 @@ function connectDevice() {
     showSpeakers()
     session.deal($<HTMLSelectElement>('clock').value)
     // The inviter is asked once; either of you can change it later in Settings.
-    if (host) void askSpeakers(session)
-  })
+    // Two phones side by side share one set of speakers; over the internet there is nothing to ask.
+    if (host && !remote) void askSpeakers(session)
+  }, invited)
 }
 let starting = 0
 
@@ -516,7 +519,7 @@ function marchOn(view: StyledPresenter) {
 }
 
 $('new').addEventListener('click', () => void newGame())
-$('friend').addEventListener('click', connectDevice)
+$('friend').addEventListener('click', () => connectDevice())
 
 for (const c of CONTROLS) $<HTMLSelectElement>('clock').add(new Option(c.label, c.id))
 $<HTMLSelectElement>('clock').value = localStorage.getItem('bc:clock') ?? ''
@@ -609,11 +612,23 @@ if (qr === 'pixi' || qr === 'dom' || qr === 'rig') $<HTMLSelectElement>('rendere
 for (const el of Array.from($('settings').querySelectorAll('select'))) dress(el)
 showSpeakers()
 
+// An invite link: in the address bar on the web, handed over by Android in the app.
+const appLink = (window as unknown as { bcLink?: { take(): string } }).bcLink
+const invitation = wordsFrom(appLink?.take() || decodeURIComponent(location.hash.slice(1)))
+if (invitation && location.hash) history.replaceState(null, '', location.pathname + location.search)
+;(window as unknown as { __join: (words: string) => void }).__join = (words) => { const w = wordsFrom(words); if (w) connectDevice(w) }
+
 // The studio titles first, when wanted; the game (and its clock) starts once they are over.
 const soundOn = () => $<HTMLInputElement>('sound').checked && extras()
 $<HTMLInputElement>('intro').checked = introWanted()
 $<HTMLInputElement>('intro').addEventListener('change', (e) => setIntroWanted((e.target as HTMLInputElement).checked))
 $('introplay').addEventListener('click', () => void showIntro(soundOn()).then(() => { $<HTMLInputElement>('intro').checked = introWanted() }))
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches
-const opening = introWanted() && !still ? showIntro(soundOn()) : Promise.resolve()
-void opening.then(() => { $<HTMLInputElement>('intro').checked = introWanted(); return newGame() })
+// Someone who was invited goes straight to the board: a friend is waiting.
+const opening = introWanted() && !still && !invitation ? showIntro(soundOn()) : Promise.resolve()
+void opening.then(async () => {
+  $<HTMLInputElement>('intro').checked = introWanted()
+  await newGame()
+  if (invitation) connectDevice(invitation)
+  else void offerUpdate()
+})
