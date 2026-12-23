@@ -11,6 +11,7 @@ import { FOV, Tabletop } from './tabletop'
 import { canRecord, give, record } from './clip'
 import { simulate, type Fall, type V } from './ragdoll'
 import { Stars } from './stars'
+import { WOOD } from './carved'
 import { Ceremony } from './regal'
 import { kingDress } from './outfits'
 import { DANCE, SWING, actorsAt, buildDuel, cameraAt, freezeOf, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
@@ -27,6 +28,8 @@ export interface CineSpec extends DuelPlan {
   title: string
   line: string
   gore: 'full' | 'cartoon' | 'off'
+  /** Turned wood and ivory figures that splinter, with nothing written over the picture. */
+  carved?: boolean
   /** 0 = silent. */
   volume: number
   /** The winner is at this screen: wait a moment for them to tap before finishing. */
@@ -113,11 +116,11 @@ export class CineScene {
 
     // Realistic bodies when their files loaded; the code-built figures otherwise.
     const regal = spec.mode !== 'draw' ? spec.regal : undefined
-    const cast = (look: Appearance, side: Color): Performer => (humans ? new Human(humans, look, true, false, regal && side === spec.winner ? kingDress(regal, side) : undefined) : new BlockPerformer(look))
+    const cast = (look: Appearance, side: Color): Performer => (humans ? new Human(humans, look, true, false, regal && side === spec.winner ? kingDress(regal, side) : undefined, spec.carved) : new BlockPerformer(look))
     this.kings = { w: cast(spec.white, 'w'), b: cast(spec.black, 'b') }
     if (regal && humans) {
       const court = Object.values(spec.board).filter((p) => p.color === spec.winner && p.type !== 'k').map((p) => p.type)
-      this.ceremony = new Ceremony(regal, humans, spec.winner === 'w' ? spec.white : spec.black, spec.winner, court)
+      this.ceremony = new Ceremony(regal, humans, spec.winner === 'w' ? spec.white : spec.black, spec.winner, court, spec.carved)
       this.ceremony.group.visible = false
       s.add(this.ceremony.group)
     }
@@ -375,7 +378,7 @@ export class CineScene {
       const start = piece.position.clone()
       const G = 7
       const lands = (vel.y + Math.sqrt(vel.y * vel.y + 2 * G * Math.max(0, start.y - rest))) / G
-      const stump = new THREE.Mesh(new THREE.SphereGeometry(part === 'torso' ? 0.13 : part === 'head' ? 0.06 : 0.045, 10, 8), new THREE.MeshLambertMaterial({ color: spec.gore === 'full' ? 0x6e050a : 0xffd23f }))
+      const stump = new THREE.Mesh(new THREE.SphereGeometry(part === 'torso' ? 0.13 : part === 'head' ? 0.06 : 0.045, 10, 8), new THREE.MeshLambertMaterial({ color: spec.carved ? WOOD[loser].chips[2]! : spec.gore === 'full' ? 0x6e050a : 0xffd23f }))
       stump.visible = false
       this.scene.add(piece, stump)
       this.severed.push({ part, at, piece, from: start.lengthSq() ? start : from, vel, rest, lands, spin, stump })
@@ -412,7 +415,7 @@ export class CineScene {
     if (spec.mode === 'draw') return
     const loser = other(spec.winner), victim = this.kings[loser], hit = landsAt(duel)
     const armour = loser === 'w' ? 0xbfb49a : 0x3a0a0c
-    const flesh = spec.gore === 'full' ? [0x8a0a10, 0x5c0509, 0xd8cfc0, armour] : spec.gore === 'cartoon' ? [0xffd23f, 0x3bceac, 0xee4266, 0x6c8cff] : [armour, 0x6b6258, 0x8a8070]
+    const flesh = spec.carved ? WOOD[loser].chips : spec.gore === 'full' ? [0x8a0a10, 0x5c0509, 0xd8cfc0, armour] : spec.gore === 'cartoon' ? [0xffd23f, 0x3bceac, 0xee4266, 0x6c8cff] : [armour, 0x6b6258, 0x8a8070]
     const whole = (at: number) => { this.place(at); return (['head', 'chest', 'waist', 'arm'] as const).map((p) => victim.point(p)) }
     if (def.effect === 'skull') { this.place(hit); this.scatter([victim.point('head')], hit, 22, flesh, 0.04, 3, 2.8) }
     if (def.effect === 'burst') this.scatter(whole(hit - 1), hit, 80, flesh, 0.055, 4.2, 3.6)
@@ -475,9 +478,10 @@ export class CineScene {
 
   private buildParticles() {
     const total = (spark: boolean) => Math.max(1, this.bursts.reduce((n, b) => n + (!!b.spark === spark ? b.count : 0), 0))
-    const colour = this.spec.gore === 'full' ? 0x9c0b12 : 0xffd23f
-    this.drops = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.03, 0), new THREE.MeshBasicMaterial({ color: colour }), total(false))
-    this.splats = new THREE.InstancedMesh(new THREE.CircleGeometry(0.045, 9), new THREE.MeshBasicMaterial({ color: this.spec.gore === 'full' ? 0x52040a : colour, transparent: true, opacity: 0.85, depthWrite: false }), total(false))
+    const chips = this.spec.carved ? WOOD[other(this.spec.winner)].chips : undefined
+    const colour = chips ? chips[0]! : this.spec.gore === 'full' ? 0x9c0b12 : 0xffd23f
+    this.drops = new THREE.InstancedMesh(chips ? new THREE.TetrahedronGeometry(0.045).scale(0.75, 1.5, 0.45) : new THREE.IcosahedronGeometry(0.03, 0), chips ? new THREE.MeshLambertMaterial({ color: colour, emissive: colour, emissiveIntensity: 0.25 }) : new THREE.MeshBasicMaterial({ color: colour }), total(false))
+    this.splats = new THREE.InstancedMesh(new THREE.CircleGeometry(0.045, chips ? 3 : 9), new THREE.MeshBasicMaterial({ color: !chips && this.spec.gore === 'full' ? 0x52040a : colour, transparent: true, opacity: 0.85, depthWrite: false }), total(false))
     this.sparks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.018, 0), new THREE.MeshBasicMaterial({ color: 0xffd27a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }), total(true))
     for (const m of [this.drops, this.splats, this.sparks]) { m.frustumCulled = false; this.scene.add(m) }
   }
@@ -509,9 +513,11 @@ export class CineScene {
         const flying = age >= 0 && age < lands ? size : 0
         d.quaternion.setFromUnitVectors(up, new THREE.Vector3(v.x, v.y - G * t, v.z).normalize())
         d.scale.set(flying * 0.6, flying * (1 + speed * 0.35), flying * 0.6)
+        // Splinters are short and tumble; they do not streak like drops.
+        if (this.spec.carved) { d.rotation.set(t * 11 + seed, rand(seed, 23) * 6, t * 7 + seed * 2); d.scale.setScalar(flying) }
         put(this.drops, drop)
         const grounded = this.table.onBoard(b.pos.x + v.x * lands, b.pos.z + v.z * lands)
-        const stain = age >= lands && grounded ? size * (1 + Math.min(1, (age - lands) * 2)) : 0
+        const stain = age >= lands && grounded ? size * (this.spec.carved ? 1 : 1 + Math.min(1, (age - lands) * 2)) : 0
         d.position.set(b.pos.x + v.x * lands, 0.012 + (drop % 300) * 0.000015, b.pos.z + v.z * lands)
         d.rotation.set(-Math.PI / 2, 0, rand(seed, 21) * Math.PI)
         d.scale.set(stain * (1 + rand(seed, 22)), stain, 1)
@@ -657,7 +663,7 @@ export class CineScene {
     // Stars circle the beaten king until the blow lands.
     const beaten = other(this.spec.winner)
     const dazed = this.spec.mode === 'draw' ? 0 : ramp(world, 250, 600) * (1 - ramp(world, this.duel.killAt - 450, this.duel.killAt - 150))
-    this.stars.update(this.kings[beaten].point('head'), this.size[beaten], world + idle, rise >= 1 ? dazed : 0, this.camera)
+    this.stars.update(this.kings[beaten].point('head'), this.size[beaten], world + idle, rise >= 1 && !this.spec.carved ? dazed : 0, this.camera)
 
     // Between the flat board and the fight: swing the camera over, and grow the kings out of their pieces.
     const u = smooth(Math.max(0, Math.min(1, rise)))
@@ -898,7 +904,7 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
     renderer.domElement.style.opacity = leaving ? '1' : String(Math.min(1, rise * 3)) // the flat board dissolves into this one
     const sinceKill = t - killAt
     const inside = rise >= 1
-    flash.style.opacity = String(inside && spec.mode !== 'draw' && sinceKill >= 0 && sinceKill < 170 ? 0.4 * (1 - sinceKill / 170) : 0)
+    flash.style.opacity = String(inside && !spec.carved && spec.mode !== 'draw' && sinceKill >= 0 && sinceKill < 170 ? 0.4 * (1 - sinceKill / 170) : 0)
     root.classList.toggle('frozen', inside && f.frozen)
     root.classList.toggle('inside', inside)
     const d = shot.duel
@@ -915,7 +921,8 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
     cut.style.opacity = rite && rite.s < 0.6 ? String(1 - rite.s / 0.6) : '0'
     root.classList.toggle('honour', !!rite)
     if (word && shout.textContent !== word) shout.textContent = word
-    shout.classList.toggle('on', !!word)
+    root.classList.toggle('carved', !!spec.carved)
+    shout.classList.toggle('on', !!word && (!spec.carved || f.world > d.finishAt))
     shout.classList.toggle('title', f.title && inside && f.world <= d.finishAt + DANCE)
   }
 

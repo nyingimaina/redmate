@@ -19,6 +19,7 @@ import { agree, type Celebrate, type Finish } from './cine/agree'
 import { wordsFrom } from './net/words'
 import { offerUpdate } from './ui/update'
 import { closeLobby, openLobby } from './ui/lobby'
+import { catchUp, ranked, rankedNote } from './ui/ranked'
 import { Sfx } from './audio/engine'
 import { moodOf } from './audio/mood'
 import { Music } from './audio/music'
@@ -102,6 +103,7 @@ const cineOpts = () => {
     orientation: mine,
     short: $<HTMLInputElement>('shortend').checked,
     movie: $<HTMLInputElement>('movie').checked,
+    carved: $<HTMLInputElement>('carved').checked,
     celebrate: $<HTMLSelectElement>('celebrate').value as Celebrate,
     agreed,
     stats: withRating(gameStats(game!.log, performance.now() - startedAt)),
@@ -189,7 +191,7 @@ let currentRenderer: RendererKind | undefined
 const sfx = new Sfx(RECIPES)
 const music = new Music()
 // The settings not saved elsewhere. Restored here, before anything reads them.
-for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead', 'entry', 'movie', 'celebrate']) {
+for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead', 'entry', 'movie', 'celebrate', 'carved']) {
   const el = $<HTMLInputElement | HTMLSelectElement>(id), key = `bc:set:${id}`
   const box = el instanceof HTMLInputElement
   const kept = localStorage.getItem(key)
@@ -383,10 +385,11 @@ let startedAt = 0
 function connectDevice(invited?: string) {
   openLobby((link, host, remote) => {
     session?.close()
-    session = new PeerSession(link, host, settleFinish)
+    session = new PeerSession(link, host, settleFinish, ranked)
     session.onGame = (deal, transport) => {
       $<HTMLSelectElement>('mode').value = 'peer'
       void newGame({ deal, transport })
+      if (deal.ranked) rankedNote()
     }
     session.onSpeakers = () => { syncAudio(); showSpeakers() }
     session.onLost = () => {
@@ -401,7 +404,7 @@ function connectDevice(invited?: string) {
     // The inviter is asked once; either of you can change it later in Settings.
     // Two phones side by side share one set of speakers; over the internet there is nothing to ask.
     if (host && !remote) void askSpeakers(session)
-  }, invited)
+  }, invited, () => void session?.sit())
 }
 let starting = 0
 
@@ -631,4 +634,5 @@ void opening.then(async () => {
   await newGame()
   if (invitation) connectDevice(invitation)
   else void offerUpdate()
+  catchUp()
 })

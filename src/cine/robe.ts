@@ -16,7 +16,6 @@ export class Robe {
   readonly group = new THREE.Group()
   private cloth: THREE.BufferGeometry
   private trim: THREE.BufferGeometry
-
   constructor(cloth: number, gold: number, private full = 1) {
     const strip = (rings: number) => {
       const g = new THREE.BufferGeometry()
@@ -27,6 +26,9 @@ export class Robe {
         index.push(a, b, a + 1, a + 1, b, b + 1)
       }
       g.setIndex(index)
+      const uv: number[] = []
+      for (let r = 0; r < rings; r++) for (let i = 0; i <= SEGMENTS; i++) uv.push((i / SEGMENTS) * 3, r / Math.max(1, rings - 1))
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
       return g
     }
     this.cloth = strip(RINGS.length)

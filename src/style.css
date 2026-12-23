@@ -334,3 +334,12 @@ html .cine .cine-panel dl div { padding-block: 1px; }
 .update-bar { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 1500; max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.45); font-size: 14px; }
 .update-bar span { flex: 1; }
 .update-bar button { min-height: 40px; }
+
+.lobby .ranks { margin: 0; padding-left: 28px; }
+.lobby .ranks li { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.lobby .ranks small, .lobby .hint { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.lobby .ranked { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; }
+.lobby .ranked input { width: 20px; height: 20px; flex: none; }
+.ranked-note { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1500; padding: 8px 14px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--line); font-size: 13px; white-space: nowrap; }
+
+.cine.carved .cine-hud { display: none; }

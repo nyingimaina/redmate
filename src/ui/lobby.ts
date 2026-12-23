@@ -5,6 +5,7 @@ import { invite, join } from '../net/webrtc'
 import { meetAsGuest, meetAsHost, type Meeting } from '../net/meet'
 import { newWords, spoken, wordsFrom } from '../net/words'
 import { DOWNLOAD_URL, STORE_URLS } from '../config'
+import { rankedWanted, setRankedWanted, showLeaderboard } from './ranked'
 import { findPlayers, nearbyAvailable } from '../net/nearby'
 import type { Link } from '../net/link'
 import { codeFrom, inviteText, linkText, replyText, share } from './share'
@@ -21,7 +22,7 @@ export function playerName() {
 export const closeLobby = () => shut?.()
 
 /** `invited`: the words from a link someone tapped. */
-export function openLobby(connected: (link: Link, host: boolean, remote: boolean) => void, invited?: string) {
+export function openLobby(connected: (link: Link, host: boolean, remote: boolean) => void, invited?: string, rankedChanged?: () => void) {
   closeLobby()
   const cleanups: (() => void)[] = []
   const root = document.createElement('div')
@@ -42,6 +43,8 @@ export function openLobby(connected: (link: Link, host: boolean, remote: boolean
       <div class="row" data-f="ways"></div>
       <p class="get" data-f="get"></p>
     </section>
+    <label class="ranked"><input type="checkbox" data-f="ranked"> <span>Ranked game. If you both tick this, your names and moves are published to the public leaderboard and cannot be taken back.</span></label>
+    <div class="row"><button type="button" data-a="board">Leaderboard</button></div>
     <p data-f="status" role="status"></p>
     <details><summary>No internet? Use a code</summary>
       <div class="row"><button type="button" data-a="invite">Invite</button><button type="button" data-a="join">I have an invite</button></div>
@@ -67,6 +70,10 @@ export function openLobby(connected: (link: Link, host: boolean, remote: boolean
     connected(link, host, remote)
   }
   q('[data-a=close]').onclick = close
+  const rank = q<HTMLInputElement>('[data-f=ranked]')
+  rank.checked = rankedWanted()
+  rank.onchange = () => { setRankedWanted(rank.checked); rankedChanged?.() }
+  q('[data-a=board]').onclick = () => { close(); showLeaderboard() }
 
   // ---- nearby ----
   if (nearbyAvailable()) {

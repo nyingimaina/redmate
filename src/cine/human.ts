@@ -11,6 +11,7 @@ import type { Appearance } from '../rig/types'
 import { buildKingWeapon, buildWeapon } from './fighter'
 import { buildArm } from './arsenal'
 import { Robe } from './robe'
+import { brass, carveBody, type Piece } from './carved'
 import type { Outfit } from './outfits'
 import type { WeaponId } from './finishers'
 import type { BodyPoint, Part, Performer } from './performer'
@@ -190,9 +191,10 @@ export class Human implements Performer {
   /** Each ankle and foot as they stand at rest, floored: what stays put while the body sways. */
   private stance: { at: THREE.Vector3; turn: THREE.Quaternion }[] = []
 
+  private carving: Piece[] = []
   private wardrobe: { robe: Robe; cape?: THREE.Group; head?: THREE.Group; items: THREE.Object3D[] }[] = []
 
-  constructor(kit: Kit, private look: Appearance, private king = true, private firearm = false, private other?: Outfit) {
+  constructor(kit: Kit, private look: Appearance, private king = true, private firearm = false, private other?: Outfit, private turnedWood = false) {
     const { model, maps } = kit.bodies[look.gender]
     const body = SkeletonUtils.clone(model) as THREE.Group
     const team = TEAM[look.side]
@@ -206,7 +208,7 @@ export class Human implements Performer {
         const n = old.name.toLowerCase()
         const part = PARTS.find((p) => n.includes(p === 'equipment' ? 'equip' : p))
         const mat = new THREE.MeshLambertMaterial({ map: part ? maps[part] : maps.body, name: old.name })
-        if (n.includes('opacity')) mat.visible = false // hair/lash cards: their alpha texture isn't shipped
+        if (n.includes('opacity') || turnedWood) mat.visible = false // hair/lash cards: their alpha texture isn't shipped
         // A king goes bareheaded under his crown, without a soldier's harness.
         if (king && (part === 'helmet' || part === 'equipment' || part === 'knife')) mat.visible = false
         if (part !== 'head' && part !== 'knife') {
@@ -259,6 +261,7 @@ export class Human implements Performer {
     this.pelvis = { src: sp, dst: dp, srcRest: wpos(sp), dstRest: wpos(dp), ratio: wpos(dp).y / wpos(sp).y }
 
     this.dress(d, look, team)
+    if (turnedWood) this.carve(d, look)
     this.set([['Idle_Loop', 0, 1]])
     const toes = Math.min(wpos(d('L Toe0')!).y, wpos(d('R Toe0')!).y)
     this.stance = ['L Foot', 'R Foot'].map((n) => ({ at: wpos(d(n)!).add(new THREE.Vector3(0, 0.02 - toes, 0)), turn: wquat(d(n)!) }))
@@ -295,8 +298,8 @@ export class Human implements Performer {
     attach(band, arm, new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), along.clone().normalize()), along.multiplyScalar(0.45))
 
     if (look.pieceType !== 'k' && look.pieceType !== 'q') return
-    const gold = look.side === 'w' ? new THREE.MeshLambertMaterial({ color: 0xf2bc2c, emissive: 0x5a3c00 }) : new THREE.MeshLambertMaterial({ color: 0x1c1c22, emissive: 0x2a0206 })
-    const point = look.side === 'w' ? gold : new THREE.MeshLambertMaterial({ color: 0xd8101f, emissive: 0x70040a })
+    const gold = this.turnedWood ? brass() : look.side === 'w' ? new THREE.MeshLambertMaterial({ color: 0xf2bc2c, emissive: 0x5a3c00 }) : new THREE.MeshLambertMaterial({ color: 0x1c1c22, emissive: 0x2a0206 })
+    const point = this.turnedWood || look.side === 'w' ? gold : new THREE.MeshLambertMaterial({ color: 0xd8101f, emissive: 0x70040a })
     const crown = new THREE.Group()
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.138, 0.085, 14, 1, true), gold)
     ring.material.side = THREE.DoubleSide
@@ -308,11 +311,13 @@ export class Human implements Performer {
 
     const white = look.side === 'w'
     const war: Outfit = { robe: white ? 0xe9dcbc : 0x6d0a18, trim: 0xd9a93c, full: 1, cape: white ? 0x8c1020 : 0x24101c, ermine: true, head: 'spiked' }
-    for (const dress of this.other ? [war, this.other] : [war]) {
+    for (let dress of this.other ? [war, this.other] : [war]) {
+      // A carving goes to war in nothing but its own turning and a crown; it dresses for ceremonies.
+      const bare = this.turnedWood && dress === war
+      if (bare) dress = { robe: dress.robe, trim: dress.trim, full: 1, head: dress.head }
       const items: THREE.Object3D[] = []
       const robe = new Robe(dress.robe, dress.trim, dress.full)
-      this.root.add(robe.group)
-      items.push(robe.group)
+      if (!bare) { this.root.add(robe.group); items.push(robe.group) }
       if (dress.ermine) { // fur over the shoulders: white with black tails
         const fur = new THREE.Group()
         const pelt = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.068, 10, 26), new THREE.MeshLambertMaterial({ color: 0xf4f0e6 }))
@@ -361,6 +366,13 @@ export class Human implements Performer {
     }
     this.wear(0)
     this.root.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true })
+  }
+
+  /** The turned body, fitted to the skeleton as it stands at rest; the soldier's arm band goes. */
+  private carve(d: (n: string) => THREE.Object3D | undefined, look: Appearance) {
+    this.root.updateMatrixWorld(true)
+    this.body.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry instanceof THREE.TorusGeometry) o.visible = false })
+    this.carving = carveBody(look.side, look.scale, (n) => wpos(d(n)!), (mesh, name) => d(name)!.attach(mesh))
   }
 
   /** Change into outfit `i`; `bare` leaves the head uncovered. */
@@ -748,6 +760,14 @@ export class Human implements Performer {
         piece.add(new THREE.Mesh(geo, copy))
       }
     })
+    for (const c of this.carving) {
+      if (!under.has(this.bone(c.bone)!)) continue
+      c.mesh.updateWorldMatrix(true, false)
+      const copy = c.mesh.clone()
+      c.mesh.matrixWorld.decompose(copy.position, copy.quaternion, copy.scale)
+      copy.position.sub(origin)
+      piece.add(copy)
+    }
     if (part !== 'arm' && this.crown) {
       const crown = this.crown.clone()
       this.crown.updateWorldMatrix(true, false)

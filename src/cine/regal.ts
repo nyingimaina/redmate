@@ -42,10 +42,10 @@ export class Ceremony {
   private kora = new THREE.Group()
 
   /** `court`: the winner's surviving pieces, who watch from either side. */
-  constructor(private kind: RegalId, kit: Kit, look: Appearance, side: Color, court: PieceType[]) {
+  constructor(private kind: RegalId, kit: Kit, look: Appearance, side: Color, court: PieceType[], carved = false) {
     const gold = mat(0xe8b53a, 0x4a3000), red = mat(0x7a0a18, 0x200004), wood = mat(0x5a3218, 0x140a04)
     const attendant = (dress: Outfit) => {
-      const h = new Human(kit, look, true, false, dress)
+      const h = new Human(kit, look, true, false, dress, carved)
       h.wear(1)
       h.holding(false)
       this.group.add(h.root)

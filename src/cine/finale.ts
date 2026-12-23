@@ -18,6 +18,7 @@ type Opts = Pick<CineSpec, 'gore' | 'volume'> & {
   /** What the winner does afterwards. */
   celebrate?: 'surprise' | 'regal' | 'dance'
   movie?: boolean
+  carved?: boolean
   /** Settled with the other device when the game began. */
   agreed?: Finish & { seed: number }
   board: CineSpec['board']
@@ -62,7 +63,7 @@ function spec(roster: Roster, o: Opts, winner: Color, mode: Mode, finisher: Fini
     names: { w: king('w')?.name ?? 'The king', b: king('b')?.name ?? 'The king' },
     title, line, gore: o.gore, volume: o.volume,
     tap: mode !== 'draw' && !!o.local?.includes(winner),
-    board: o.board, orientation: o.orientation, stats: o.stats, short: o.short, movie: o.movie,
+    board: o.board, orientation: o.orientation, stats: o.stats, short: o.short, movie: o.movie, carved: o.carved,
     regal: mode === 'draw' ? undefined
       : o.agreed?.regal !== undefined ? (o.agreed.regal as RegalId | null) ?? undefined
       : nextRegal(o.celebrate),
