@@ -4,11 +4,14 @@ import type { Link } from '../net/link'
 import type { Color, MoveMsg, Transport } from '../core/types'
 import { parseControl } from '../core/clock'
 import { MoveQueue } from './queue'
+import { catalogue, readCatalogue, readFinish, type Catalogue, type Finish } from '../cine/agree'
 
 /** Which phones play the game's sound when two are side by side. */
 export type Speakers = 'both' | 'host' | 'guest'
 
-export interface Deal { seed: number; color: Color; tc: string }
+export interface Deal { seed: number; color: Color; tc: string; finish?: Finish }
+/** How long the first deal waits to hear what the other device can show (older versions never say). */
+const WAIT = 1500
 
 class PeerTransport implements Transport {
   readonly inbox = new MoveQueue<MoveMsg>()
@@ -47,20 +50,32 @@ export class PeerSession {
   private game = 0
   private current?: PeerTransport
   private theirs: Color = 'b'
+  private theirShows?: Catalogue
+  private held?: { tc: string; timer: ReturnType<typeof setTimeout> }
 
-  constructor(private link: Link, readonly host: boolean) {
+  /** `choose` (used by the host) settles the ending from what the other device has. */
+  constructor(private link: Link, readonly host: boolean, private choose?: (theirs: Catalogue) => Finish) {
     link.onText = (text) => this.receive(text)
     link.onClose = () => this.onLost?.()
+    // Whichever side is listening first, the catalogue gets across.
+    link.send(JSON.stringify(host ? { t: 'ask' } : { t: 'have', ...catalogue() }))
   }
 
   /** Host only: start a game (or a rematch) with this time control. */
   deal(tc: string) {
     if (!this.host) return
+    if (this.held) clearTimeout(this.held.timer)
+    this.held = undefined
+    if (this.choose && !this.theirShows) {
+      this.held = { tc, timer: setTimeout(() => { this.theirShows = { finishers: [], regals: [] }; this.deal(tc) }, WAIT) }
+      return
+    }
+    const finish = this.theirShows && this.choose?.(this.theirShows)
     const seed = (Math.random() * 2 ** 32) >>> 0
     const color: Color = Math.random() < 0.5 ? 'w' : 'b'
     const game = this.game + 1
-    this.link.send(JSON.stringify({ t: 'deal', game, seed, hostColor: color, tc }))
-    this.begin(game, { seed, color, tc })
+    this.link.send(JSON.stringify({ t: 'deal', game, seed, hostColor: color, tc, finish }))
+    this.begin(game, { seed, color, tc, finish })
   }
 
   setSpeakers(who: Speakers) {
@@ -71,6 +86,7 @@ export class PeerSession {
 
   close() {
     this.link.onClose = undefined
+    if (this.held) clearTimeout(this.held.timer)
     this.current?.close()
     this.link.close()
   }
@@ -88,7 +104,14 @@ export class PeerSession {
     try { m = JSON.parse(text) } catch { return }
     if (m?.t === 'deal') {
       if (this.host || !Number.isInteger(m.seed) || !Number.isInteger(m.game) || (m.hostColor !== 'w' && m.hostColor !== 'b')) return
-      this.begin(m.game, { seed: m.seed, color: m.hostColor === 'w' ? 'b' : 'w', tc: parseControl(m.tc) ? m.tc : '' })
+      this.begin(m.game, { seed: m.seed, color: m.hostColor === 'w' ? 'b' : 'w', tc: parseControl(m.tc) ? m.tc : '', finish: readFinish(m.finish) })
+      return
+    }
+    if (m?.t === 'ask') { if (!this.host) this.link.send(JSON.stringify({ t: 'have', ...catalogue() })); return }
+    if (m?.t === 'have') {
+      if (!this.host) return
+      this.theirShows = readCatalogue(m)
+      if (this.held) this.deal(this.held.tc)
       return
     }
     if (m?.t === 'sound') {

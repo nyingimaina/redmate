@@ -316,3 +316,9 @@ html .cine .cine-panel dl div { padding-block: 1px; }
 #bar #soundlevel button { all: unset; cursor: pointer; padding: 5px 11px; border-radius: 999px; font: 600 11.5px/1 system-ui, sans-serif; letter-spacing: .02em; color: var(--text); opacity: .65; -webkit-tap-highlight-color: transparent; }
 #bar #soundlevel button[aria-checked='true'] { opacity: 1; color: #fff; background: var(--accent-fill); }
 #bar #soundlevel button:focus-visible { outline: 2px solid var(--accent); }
+
+/* ---- the ending: keep the action clear ---- */
+.cine-tap { bottom: 4%; }
+.cine-cut { position: absolute; inset: 0; background: #07040a; opacity: 0; pointer-events: none; z-index: 1; }
+.cine.honour .cine-hud { opacity: 0; }
+.cine.honour .cine-shout { font-size: clamp(16px, 4vw, 34px); top: 6%; }

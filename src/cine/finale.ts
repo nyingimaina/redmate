@@ -5,6 +5,8 @@ import { appearanceOf } from '../rig/appearance'
 import { other, type Finisher, type Mode } from './duel'
 import { FINISHERS, finisher as byId, MEMORY, pickFinisher } from './finishers'
 import type { CineSpec } from './stage'
+import { REGALS, type RegalId } from './outfits'
+import type { Finish } from './agree'
 
 export { playCinematic } from './stage'
 export { loadHumans } from './human'
@@ -13,6 +15,11 @@ type Opts = Pick<CineSpec, 'gore' | 'volume'> & {
   /** Sides played at this screen. */
   local?: Color[]
   short?: boolean
+  /** What the winner does afterwards. */
+  celebrate?: 'surprise' | 'regal' | 'dance'
+  movie?: boolean
+  /** Settled with the other device when the game began. */
+  agreed?: Finish & { seed: number }
   board: CineSpec['board']
   orientation: Color
   stats?: CineSpec['stats']
@@ -23,12 +30,22 @@ const SEEN_KEY = 'bc:finishers'
 const colour = (c: Color) => (c === 'w' ? 'White' : 'Black')
 
 /** A random killing style, not one seen in the last many games. */
-function nextFinisher(): Finisher {
+function nextFinisher(agreed?: string): Finisher {
   let seen: string[] = []
   try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') as string[] } catch { /* start over */ }
-  const id = pickFinisher(seen)
+  const id = agreed ?? pickFinisher(seen)
   localStorage.setItem(SEEN_KEY, JSON.stringify([...seen, id].slice(-MEMORY)))
   return id
+}
+
+/** A ceremony (never the same one twice running), or none, in which case the winner dances. */
+function nextRegal(celebrate: Opts['celebrate']): RegalId | undefined {
+  if (celebrate === 'dance' || (celebrate !== 'regal' && Math.random() < 0.5)) return undefined
+  const last = localStorage.getItem('bc:regal')
+  const pool = REGALS.filter((r) => r !== last)
+  const pick = pool[Math.floor(Math.random() * pool.length)]!
+  localStorage.setItem('bc:regal', pick)
+  return pick
 }
 
 /** How far ahead the winner was on material, 0..1: a runaway game makes a one-sided duel. */
@@ -45,7 +62,11 @@ function spec(roster: Roster, o: Opts, winner: Color, mode: Mode, finisher: Fini
     names: { w: king('w')?.name ?? 'The king', b: king('b')?.name ?? 'The king' },
     title, line, gore: o.gore, volume: o.volume,
     tap: mode !== 'draw' && !!o.local?.includes(winner),
-    board: o.board, orientation: o.orientation, stats: o.stats, short: o.short,
+    board: o.board, orientation: o.orientation, stats: o.stats, short: o.short, movie: o.movie,
+    regal: mode === 'draw' ? undefined
+      : o.agreed?.regal !== undefined ? (o.agreed.regal as RegalId | null) ?? undefined
+      : nextRegal(o.celebrate),
+    ...(o.agreed ? { seed: o.agreed.seed } : {}),
   }
 }
 
@@ -65,7 +86,8 @@ export function specForGame(log: readonly GameEvent[], roster: Roster, o: Opts):
   const winner: Color = result
   // A king who gave up is not fought, only dealt with.
   const mode: Mode = reason === 'resignation' ? 'execution' : 'duel'
-  const finisher = nextFinisher()
+  const finisher = nextFinisher(o.agreed?.finisher)
+  if (o.agreed?.regal) localStorage.setItem('bc:regal', o.agreed.regal) // so it is not the next one either
   const how = reason === 'resignation' ? `${colour(other(winner))} yields` : reason === 'time' ? `${colour(other(winner))} runs out of time` : 'Checkmate'
   return { ...spec(roster, o, winner, mode, finisher, dominance(Object.values(boardAfter), winner), byId(finisher).title, how), left }
 }

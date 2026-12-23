@@ -17,7 +17,7 @@ export class Robe {
   private cloth: THREE.BufferGeometry
   private trim: THREE.BufferGeometry
 
-  constructor(cloth: number, gold: number) {
+  constructor(cloth: number, gold: number, private full = 1) {
     const strip = (rings: number) => {
       const g = new THREE.BufferGeometry()
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rings * (SEGMENTS + 1) * 3), 3))
@@ -65,7 +65,8 @@ export class Robe {
       x.normalize()
       if (x.dot(hipsAcross) < 0) x.negate() // every ring runs the same way round, or the cloth twists
       const z = x.clone().cross(up).normalize()
-      const w = Math.max(wide * scale, spread[r]! + 0.09 * scale), d = deep * scale
+      const fuller = r === 0 ? 1 : r === 1 ? 1 + (this.full - 1) * 0.6 : this.full // the collar stays put; the rest swells
+      const w = Math.max(wide * scale * fuller, spread[r]! + 0.09 * scale), d = deep * scale * fuller
       for (let i = 0; i <= SEGMENTS; i++) {
         const a = (i / SEGMENTS) * Math.PI * 2
         const ripple = 1 + (Math.cos(a * 9) * fold) / Math.max(wide, 0.05)

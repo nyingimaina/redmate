@@ -11,13 +11,14 @@ import type { Appearance } from '../rig/types'
 import { buildKingWeapon, buildWeapon } from './fighter'
 import { buildArm } from './arsenal'
 import { Robe } from './robe'
+import type { Outfit } from './outfits'
 import type { WeaponId } from './finishers'
 import type { BodyPoint, Part, Performer } from './performer'
 import { SWING, type Act, type Pose, type Strike } from './duel'
 import type { V } from './ragdoll'
 import type { WeaponClass } from '../core/types'
 
-interface Kit {
+export interface Kit {
   bodies: Record<'m' | 'f', { model: THREE.Group; maps: Record<string, THREE.Texture> }>
   source: THREE.Group
   clips: THREE.AnimationClip[]
@@ -70,6 +71,32 @@ const MAP: [string, string, string?, string?][] = [
     return limb
   }),
 ]
+
+/** Regal headwear, built standing on y = 0. */
+function headgear(o: Outfit) {
+  const g = new THREE.Group()
+  const gold = new THREE.MeshLambertMaterial({ color: 0xe8b53a, emissive: 0x4a3000, side: THREE.DoubleSide })
+  const cloth = new THREE.MeshLambertMaterial({ color: o.robe, emissive: o.robe, emissiveIntensity: 0.15, side: THREE.DoubleSide })
+  const put = (geo: THREE.BufferGeometry, m: THREE.Material, y = 0) => { const mesh = new THREE.Mesh(geo, m); mesh.position.y = y; g.add(mesh); return mesh }
+  if (o.head === 'arched') {
+    put(new THREE.CylinderGeometry(0.14, 0.13, 0.08, 16, 1, true), gold)
+    for (const turn of [0, Math.PI / 2]) put(new THREE.TorusGeometry(0.135, 0.016, 6, 18, Math.PI), gold, 0.03).rotation.y = turn
+    put(new THREE.SphereGeometry(0.035, 10, 8), gold, 0.18)
+  } else if (o.head === 'mitre') {
+    const white = new THREE.MeshLambertMaterial({ color: 0xf6f1e2, emissive: 0x2a2820 })
+    put(new THREE.CylinderGeometry(0.125, 0.125, 0.07, 14, 1, true), gold)
+    put(new THREE.ConeGeometry(0.13, 0.24, 4), white, 0.15).scale.set(1, 1, 0.55)
+  } else if (o.head === 'cap') {
+    put(new THREE.CylinderGeometry(0.11, 0.135, 0.12, 16), cloth, 0.02)
+    put(new THREE.CylinderGeometry(0.138, 0.138, 0.035, 16, 1, true), gold, -0.02)
+  } else if (o.head === 'fur') {
+    const fur = new THREE.MeshLambertMaterial({ color: 0x6b4a2c, emissive: 0x140c04 })
+    put(new THREE.ConeGeometry(0.135, 0.2, 14), cloth, 0.09)
+    put(new THREE.TorusGeometry(0.135, 0.052, 8, 18), fur).rotation.x = Math.PI / 2
+    put(new THREE.SphereGeometry(0.028, 8, 6), gold, 0.2)
+  }
+  return g
+}
 
 const norm = (s: string) => s.replace(/^Bip\d+/i, '').replace(/[^a-z0-9]/gi, '').toLowerCase()
 function index(root: THREE.Object3D) {
@@ -163,7 +190,9 @@ export class Human implements Performer {
   /** Each ankle and foot as they stand at rest, floored: what stays put while the body sways. */
   private stance: { at: THREE.Vector3; turn: THREE.Quaternion }[] = []
 
-  constructor(kit: Kit, private look: Appearance, private king = true, private firearm = false) {
+  private wardrobe: { robe: Robe; cape?: THREE.Group; head?: THREE.Group; items: THREE.Object3D[] }[] = []
+
+  constructor(kit: Kit, private look: Appearance, private king = true, private firearm = false, private other?: Outfit) {
     const { model, maps } = kit.bodies[look.gender]
     const body = SkeletonUtils.clone(model) as THREE.Group
     const team = TEAM[look.side]
@@ -236,7 +265,7 @@ export class Human implements Performer {
     this.root.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true })
   }
 
-  /** The king's weapon, a team armband, a tall crown and a cape. */
+  /** The king's weapon, a team armband, a tall crown and his clothes. */
   private dress(d: (n: string) => THREE.Object3D | undefined, look: Appearance, team: (typeof TEAM)['w' | 'b']) {
     const attach = (obj: THREE.Object3D, bone: THREE.Object3D, worldQuat: THREE.Quaternion, offset = new THREE.Vector3()) => {
       // Place in world terms, then let the bone carry it (undoing the FBX's centimetre scale).
@@ -278,36 +307,70 @@ export class Human implements Performer {
     if (!this.king) return
 
     const white = look.side === 'w'
-    this.robe = new Robe(white ? 0xe9dcbc : 0x6d0a18, 0xd9a93c)
-    this.root.add(this.robe.group)
-    // Ermine over the shoulders: white fur with black tails.
-    const fur = new THREE.Group()
-    const pelt = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.068, 10, 26), new THREE.MeshLambertMaterial({ color: 0xf4f0e6 }))
-    pelt.rotation.x = Math.PI / 2; pelt.scale.set(0.95, 1.3, 1)
-    fur.add(pelt)
-    const tail = new THREE.ConeGeometry(0.012, 0.045, 5)
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2, m = new THREE.Mesh(tail, new THREE.MeshLambertMaterial({ color: 0x151214 }))
-      m.position.set(Math.cos(a) * 0.2, 0.035 - (i % 2) * 0.045, Math.sin(a) * 0.26); m.rotation.x = Math.PI
-      fur.add(m)
+    const war: Outfit = { robe: white ? 0xe9dcbc : 0x6d0a18, trim: 0xd9a93c, full: 1, cape: white ? 0x8c1020 : 0x24101c, ermine: true, head: 'spiked' }
+    for (const dress of this.other ? [war, this.other] : [war]) {
+      const items: THREE.Object3D[] = []
+      const robe = new Robe(dress.robe, dress.trim, dress.full)
+      this.root.add(robe.group)
+      items.push(robe.group)
+      if (dress.ermine) { // fur over the shoulders: white with black tails
+        const fur = new THREE.Group()
+        const pelt = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.068, 10, 26), new THREE.MeshLambertMaterial({ color: 0xf4f0e6 }))
+        pelt.rotation.x = Math.PI / 2; pelt.scale.set(0.95, 1.3, 1)
+        fur.add(pelt)
+        const tail = new THREE.ConeGeometry(0.012, 0.045, 5)
+        for (let i = 0; i < 16; i++) {
+          const a = (i / 16) * Math.PI * 2, m = new THREE.Mesh(tail, new THREE.MeshLambertMaterial({ color: 0x151214 }))
+          m.position.set(Math.cos(a) * 0.2, 0.035 - (i % 2) * 0.045, Math.sin(a) * 0.26); m.rotation.x = Math.PI
+          fur.add(m)
+        }
+        attach(fur, d('Spine2')!, new THREE.Quaternion(), new THREE.Vector3(-0.015, 0.16, 0))
+        items.push(fur)
+      }
+      if (dress.sash !== undefined) {
+        const sash = new THREE.Mesh(new THREE.TorusGeometry(0.17 * dress.full, 0.04, 8, 24), new THREE.MeshLambertMaterial({ color: dress.sash, emissive: dress.sash, emissiveIntensity: 0.2 }))
+        sash.rotation.x = Math.PI / 2; sash.scale.set(0.9, 1.05, 1)
+        const band = new THREE.Group(); band.add(sash)
+        attach(band, d('Spine')!, new THREE.Quaternion(), new THREE.Vector3(0, 0.06, 0))
+        items.push(band)
+      }
+      let cape: THREE.Group | undefined
+      if (dress.cape !== undefined) {
+        const cloth = new THREE.PlaneGeometry(0.66, 1.3, 8, 12)
+        const at = cloth.getAttribute('position') as THREE.BufferAttribute
+        for (let i = 0; i < at.count; i++) { // flare toward the hem and fold the cloth
+          const x = at.getX(i), down = 0.65 - at.getY(i)
+          at.setXYZ(i, x * (0.72 + down * 0.55), at.getY(i), Math.sin(x * 22) * 0.028 * down - down * 0.2)
+        }
+        cloth.computeVertexNormals()
+        const sheet = new THREE.Mesh(cloth, new THREE.MeshLambertMaterial({ color: dress.cape, side: THREE.DoubleSide }))
+        sheet.rotation.y = Math.PI / 2 // across the shoulders, seen from the side
+        sheet.position.y = -0.63
+        cape = new THREE.Group()
+        cape.add(sheet)
+        attach(cape, d('Spine2')!, new THREE.Quaternion(), new THREE.Vector3(-0.17 - (dress.full - 1) * 0.1, 0.17, 0))
+        items.push(cape)
+      }
+      let head: THREE.Group | undefined
+      if (dress.head === 'spiked') head = this.crown
+      else if (dress.head !== 'none') {
+        head = headgear(dress)
+        attach(head, d('Head')!, new THREE.Quaternion(), new THREE.Vector3(0, dress.head === 'mitre' ? 0.22 : 0.2, 0))
+      }
+      this.wardrobe.push({ robe, cape, head, items })
     }
-    fur.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true })
-    attach(fur, d('Spine2')!, new THREE.Quaternion(), new THREE.Vector3(-0.015, 0.16, 0))
+    this.wear(0)
+    this.root.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true })
+  }
 
-    const cloth = new THREE.PlaneGeometry(0.66, 1.3, 8, 12)
-    const at = cloth.getAttribute('position') as THREE.BufferAttribute
-    for (let i = 0; i < at.count; i++) { // flare toward the hem and fold the cloth
-      const x = at.getX(i), down = 0.65 - at.getY(i)
-      at.setXYZ(i, x * (0.72 + down * 0.55), at.getY(i), Math.sin(x * 22) * 0.028 * down - down * 0.2)
-    }
-    cloth.computeVertexNormals()
-    const cape = new THREE.Mesh(cloth, new THREE.MeshLambertMaterial({ color: look.side === 'w' ? 0x8c1020 : 0x24101c, side: THREE.DoubleSide }))
-    cape.rotation.y = Math.PI / 2 // across the shoulders, seen from the side
-    const hang = new THREE.Group()
-    hang.add(cape)
-    cape.position.y = -0.63
-    this.cape = hang
-    attach(hang, d('Spine2')!, new THREE.Quaternion(), new THREE.Vector3(-0.17, 0.17, 0))
+  /** Change into outfit `i`; `bare` leaves the head uncovered. */
+  wear(i: number, bare = false) {
+    const on = this.wardrobe[i]
+    if (!on) return
+    this.wardrobe.forEach((w) => { for (const x of w.items) x.visible = w === on; if (w.head) w.head.visible = false })
+    if (on.head) on.head.visible = !bare
+    this.robe = on.robe
+    this.cape = on.cape
   }
 
   /** Blend of clips at explicit times -> source pose -> target bones. */
@@ -501,18 +564,61 @@ export class Human implements Performer {
     this.root.updateMatrixWorld(true)
     this.turn('Spine2', step.sway * amount, 0, step.sway * 0.4 * amount)
     this.turn('Head', -step.sway * 1.2 * amount, 0, 0)
-    const turned = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), step.turn * amount)
-    const ahead = new THREE.Vector3(f, 0, 0).applyQuaternion(turned)
-    for (const [side, dirs, out] of [['R', step.right, f], ['L', step.left, -f]] as const) {
-      const across = new THREE.Vector3(0, 0, out).applyQuaternion(turned)
+    this.arms(step.right, step.left, amount)
+  }
+
+  /** Put the arms along these directions ([forward, up, out to that side], upper arm then forearm). */
+  arms(right: readonly (readonly number[])[], left: readonly (readonly number[])[], amount: number) {
+    this.root.updateMatrixWorld(true)
+    const facing = wquat(this.root)
+    const ahead = new THREE.Vector3(1, 0, 0).applyQuaternion(facing)
+    for (const [side, dirs, out] of [['R', right, 1], ['L', left, -1]] as const) {
+      const across = new THREE.Vector3(0, 0, out).applyQuaternion(facing)
       const chain = [[`${side} UpperArm`, `${side} Forearm`], [`${side} Forearm`, `${side} Hand`]] as const
       chain.forEach(([name, child], i) => {
         const bone = this.bone(name)!, [forward, up, outward] = dirs[i]!
         const now = wpos(this.bone(child)!).sub(wpos(bone)).normalize()
-        const want = ahead.clone().multiplyScalar(forward).addScaledVector(across, outward)
-        want.y += up
+        const want = ahead.clone().multiplyScalar(forward!).addScaledVector(across, outward!)
+        want.y += up!
         this.point_(bone, this.bone(child)!, now.lerp(want.normalize(), amount))
       })
+    }
+    this.drape()
+  }
+
+  /** Lower onto a seat whose top is at height `seat`, feet planted a little ahead. */
+  sit(amount: number, seat: number) {
+    this.root.updateMatrixWorld(true)
+    const facing = wquat(this.root)
+    const ahead = new THREE.Vector3(1, 0, 0).applyQuaternion(facing)
+    const floor = this.root.position.y
+    const legs = (['L', 'R'] as const).map((s, i) => ({
+      s,
+      to: this.root.localToWorld(this.stance[i]!.at.clone()).addScaledVector(ahead, 0.32 * amount),
+      flat: facing.clone().multiply(this.stance[i]!.turn),
+    }))
+    for (const l of legs) l.to.y = Math.max(l.to.y, floor)
+    const hips = this.pelvis.dst
+    const at = wpos(hips)
+    at.y = at.y + (seat + 0.16 - at.y) * amount
+    at.addScaledVector(ahead, -0.14 * amount)
+    hips.position.copy(hips.parent!.worldToLocal(at))
+    hips.updateWorldMatrix(false, true)
+    const knee = ahead.clone(); knee.y = 0.7
+    for (const l of legs) {
+      const thigh = this.bone(`${l.s} Thigh`)!, calf = this.bone(`${l.s} Calf`)!, foot = this.bone(`${l.s} Foot`)!
+      const hip = wpos(thigh), mid = wpos(calf)
+      const upper = mid.distanceTo(hip), lower = wpos(foot).distanceTo(mid)
+      const reach = l.to.clone().sub(hip)
+      const d = Math.max(Math.abs(upper - lower) + 1e-3, Math.min(upper + lower - 1e-3, reach.length()))
+      const dir = reach.normalize()
+      const bend = knee.clone().addScaledVector(dir, -knee.dot(dir)).normalize()
+      const cos = Math.max(-1, Math.min(1, (upper * upper + d * d - lower * lower) / (2 * upper * d)))
+      const want = hip.clone().addScaledVector(dir, upper * cos).addScaledVector(bend, upper * Math.sqrt(1 - cos * cos))
+      this.point_(thigh, calf, want.sub(hip))
+      this.point_(calf, foot, l.to.clone().sub(wpos(calf)))
+      foot.quaternion.copy(wquat(foot.parent!).invert().multiply(l.flat))
+      foot.updateWorldMatrix(false, true)
     }
     this.drape()
   }

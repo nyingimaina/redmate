@@ -5,6 +5,7 @@
 // and STOPS during the freeze, while the camera keeps moving on `t`. Everything in the scene is a
 // function of `world` (and of `idle`, time spent waiting for a tap); only the camera uses `t`.
 import type { Color } from '../core/types'
+import type { RegalId } from './outfits'
 
 import { finisher, type FinisherDef, type FinisherId } from './finishers'
 export { FINISHERS, finisher } from './finishers'
@@ -18,6 +19,8 @@ export interface DuelPlan {
   left?: Record<Color, number>
   /** The quick ending, for players who have seen it enough. */
   short?: boolean
+  /** A ceremony for the winner in place of the dance. */
+  regal?: RegalId
 }
 
 export type Strike = 'slashA' | 'slashB' | 'slashC' | 'heavy' | 'thrust' | 'shove'
@@ -86,6 +89,8 @@ const KILL = 1400 // within the finisher
 export const freezeOf = (plan: DuelPlan) => (plan.short ? 1000 : 1500)
 /** The winner starts dancing this long after the start of the finishing move. */
 export const DANCE = KILL + 1950
+/** How long a regal finish lasts, from the moment the dance would have begun. */
+export const CEREMONY = 8400
 /** A dazed king has almost nothing left. */
 const SLIVER = 0.08
 
@@ -102,7 +107,7 @@ export const landsAt = (d: Pick<Duel, 'plan' | 'killAt'>) => d.killAt + (finishe
 export function buildDuel(plan: DuelPlan): Duel {
   const { daze: drawAt, draw, outro } = pace(plan)
   const finishAt = drawAt + draw, killAt = finishAt + KILL
-  const worldEnd = plan.mode === 'draw' ? finishAt + 1900 : finishAt + FINISH + outro
+  const worldEnd = plan.mode === 'draw' ? finishAt + 1900 : plan.regal ? finishAt + DANCE + CEREMONY : finishAt + FINISH + outro
   const duel: Duel = { plan, drawAt, finishAt, killAt, worldEnd, duration: 0, cues: [], health: { w: [], b: [] } }
   duel.duration = realAt(duel, worldEnd)
 

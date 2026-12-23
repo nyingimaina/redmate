@@ -87,7 +87,7 @@ export class Tabletop {
    * `rise` 0 = the board as it was, 1 = the kings are up and the others have stepped back.
    * `fallen`: on the way back, the beaten king's piece lies toppled.
    */
-  arrange(rise: number, fallen: boolean, gone = false) {
+  arrange(rise: number, fallen: boolean, gone = false, bare = false) {
     // The watchers step into shadow so the eye stays on the kings.
     for (const w of this.wood) { w.mat.color.copy(w.base).multiplyScalar(1 - 0.55 * rise); w.mat.emissive.copy(w.glow).multiplyScalar(1 - 0.75 * rise) }
     for (const p of this.pieces) {
@@ -101,9 +101,13 @@ export class Tabletop {
         if (fallen && p.color === this.loser) { p.obj.rotation.x = -1.48; p.obj.position.y = 0.2; p.obj.position.z += 0.4 }
         continue
       }
-      // Anyone standing in the way of the fight, or between it and the camera, moves aside to watch.
+      // Nothing stands between the camera and the fight: the near half sinks into the board, and
+      // anyone close behind steps back. A ceremony has the floor to itself.
       const { x, z } = p.home
-      if (Math.abs(x) < 2.2 && z > -0.9 && z < 4.5) p.obj.position.z += ((z > 0.3 ? 4.8 : -1.7) - z) * rise
+      if (z > -0.9 || bare) {
+        p.obj.position.y = -1.4 * rise
+        p.obj.visible &&= rise < 0.7
+      } else if (Math.abs(x) < 2.2 && z > -2.2) p.obj.position.z += (-2.4 - z) * rise
     }
   }
 

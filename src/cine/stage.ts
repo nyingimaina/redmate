@@ -11,6 +11,8 @@ import { FOV, Tabletop } from './tabletop'
 import { canRecord, give, record } from './clip'
 import { simulate, type Fall, type V } from './ragdoll'
 import { Stars } from './stars'
+import { Ceremony } from './regal'
+import { kingDress } from './outfits'
 import { DANCE, SWING, actorsAt, buildDuel, cameraAt, freezeOf, fireAt, healthAt, landsAt, lerp, other, ramp, realAt, sign, smooth, worldAt, type Cue, type Duel, type DuelPlan, type Shot, type Strike, type Vec3 } from './duel'
 import { BlockPerformer, disposeFighterMaterials } from './fighter'
 import { finisher, type FinisherDef } from './finishers'
@@ -33,6 +35,8 @@ export interface CineSpec extends DuelPlan {
   board: BoardState
   orientation: Color
   stats?: { headline: string; rows: [string, string][] }
+  /** Cut straight to the finishing move: no dive, no wait, hardly any swaying. */
+  movie?: boolean
 }
 export interface CineStats { frames: number; avg: number; p95: number; worst: number; slow: number; rematch: boolean }
 
@@ -60,6 +64,9 @@ export class CineScene {
   private contacts: Record<'duel' | 'finish', Record<Color, Partial<Record<Strike, { hit: number; tip: THREE.Vector3 }>>>> = { duel: { w: {}, b: {} }, finish: { w: {}, b: {} } }
   private severed: Severed[] = []
   private stars = new Stars()
+  private ceremony?: Ceremony
+  /** The ceremony's shot at the moment last posed, if it has begun. */
+  private honour?: { pos: THREE.Vector3; look: THREE.Vector3; s: number }
   /** How far back the camera must stand, sampled over the whole scene, for the current shape of view. */
   private fit?: { aspect: number; back: number[] }
   private debris: { mesh: THREE.Mesh; from: THREE.Vector3; vel: THREE.Vector3; at: number; spin: number }[] = []
@@ -105,8 +112,15 @@ export class CineScene {
     this.floor = floor
 
     // Realistic bodies when their files loaded; the code-built figures otherwise.
-    const cast = (look: Appearance): Performer => (humans ? new Human(humans, look) : new BlockPerformer(look))
-    this.kings = { w: cast(spec.white), b: cast(spec.black) }
+    const regal = spec.mode !== 'draw' ? spec.regal : undefined
+    const cast = (look: Appearance, side: Color): Performer => (humans ? new Human(humans, look, true, false, regal && side === spec.winner ? kingDress(regal, side) : undefined) : new BlockPerformer(look))
+    this.kings = { w: cast(spec.white, 'w'), b: cast(spec.black, 'b') }
+    if (regal && humans) {
+      const court = Object.values(spec.board).filter((p) => p.color === spec.winner && p.type !== 'k').map((p) => p.type)
+      this.ceremony = new Ceremony(regal, humans, spec.winner === 'w' ? spec.white : spec.black, spec.winner, court)
+      this.ceremony.group.visible = false
+      s.add(this.ceremony.group)
+    }
     const blob = new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.22, depthWrite: false })
     const shadow = () => { const m = new THREE.Mesh(new THREE.CircleGeometry(0.42, 16), blob); m.rotation.x = -Math.PI / 2; m.position.y = 0.011; s.add(m); return m }
     this.shadows = { w: shadow(), b: shadow() }
@@ -234,7 +248,7 @@ export class CineScene {
       k.pose(a.pose)
       if (a.sway) k.sway(...a.sway)
       if (a.coil) k.coil(a.coil)
-      const dancing = spec.mode !== 'draw' && c === spec.winner ? ramp(w, duel.finishAt + DANCE, duel.finishAt + DANCE + 350) : 0
+      const dancing = spec.mode !== 'draw' && !this.ceremony && c === spec.winner ? ramp(w, duel.finishAt + DANCE, duel.finishAt + DANCE + 350) : 0
       if (dancing > 0) {
         k.holding(true) // thrown or not, there is something to dance with
         k.dance?.(def.weapon, (w - duel.finishAt - DANCE) / 1000, dancing)
@@ -254,6 +268,19 @@ export class CineScene {
       }
     }
     if (phase === 'finish') this.skewer(w)
+    this.honour = undefined
+    if (this.ceremony) {
+      const s = (w - duel.finishAt - DANCE) / 1000
+      this.ceremony.group.visible = s >= 0
+      const king = this.kings[spec.winner] as Human
+      if (s < 0) king.wear(0)
+      else {
+        this.kings[loser].root.visible = false // the fight is over: the scene is the winner's now
+        this.shadows[loser].visible = false
+        this.shadows[spec.winner].visible = false
+        this.honour = { ...this.ceremony.update(s, king, new THREE.Vector3(sign(spec.winner) * 0.9, 0, 0)), s }
+      }
+    }
   }
 
   /** What the weapon does to the loser's body, on top of the pose. */
@@ -617,8 +644,12 @@ export class CineScene {
     this.particles(world)
     this.fx?.draw({ w: world, fire: fireAt(this.duel), hit: landsAt(this.duel), muzzle: this.muzzle, target: this.target, stuck: this.kings[other(this.spec.winner)].point(this.def.at), dir: face(this.spec.winner) })
     this.atmosphere(world + idle)
-    const { shot, look } = this.frame(t, idle, world)
-    this.camera.position.add(this.camera.position.clone().sub(look).setLength(back))
+    let { shot, look } = this.frame(t, idle, world)
+    if (this.honour) { // the ceremony has its own camera
+      const pull = Math.max(1, Math.pow(1.1 / this.camera.aspect, 0.75))
+      look = this.honour.look
+      this.camera.position.copy(this.honour.pos).sub(look).multiplyScalar(pull).add(look)
+    } else this.camera.position.add(this.camera.position.clone().sub(look).setLength(back))
     const since = world - this.duel.killAt
     if (since >= 0 && since < 260 && !shot.frozen) this.camera.position.y += Math.sin(since * 0.11) * 0.07 * (1 - since / 260) // shake
     this.camera.lookAt(look)
@@ -630,7 +661,7 @@ export class CineScene {
 
     // Between the flat board and the fight: swing the camera over, and grow the kings out of their pieces.
     const u = smooth(Math.max(0, Math.min(1, rise)))
-    this.table.arrange(u, leaving && this.spec.mode !== 'draw', this.fellOff)
+    this.table.arrange(u, leaving && this.spec.mode !== 'draw', this.fellOff, !!this.honour)
     if (u < 1) {
       const top = this.table.overhead()
       this.camera.position.lerpVectors(top.pos, this.camera.position.clone(), u)
@@ -655,11 +686,22 @@ export class CineScene {
     } else {
       for (const m of [this.drops, this.splats, this.sparks, this.fx?.group, this.embers, ...this.smoke]) if (m) m.visible = true
     }
+    if (this.honour) { // the battlefield is cleared away
+      for (const m of [this.drops, this.splats, this.sparks, this.fx?.group, ...this.smoke]) if (m) m.visible = false
+      for (const x of this.severed) x.piece.visible = x.stump.visible = false
+      for (const x of this.debris) x.mesh.visible = false
+      this.ceremony!.group.visible = u > 0.6
+    }
     return { ...shot, world }
   }
 
+  /** Seconds into the winner's ceremony, and its words; undefined before it. */
+  honoured(winner: string) {
+    return this.honour ? { s: this.honour.s, words: this.ceremony!.words(this.honour.s, winner) } : undefined
+  }
+
   dispose() {
-    this.kings.w.dispose(); this.kings.b.dispose(); disposeFighterMaterials()
+    this.kings.w.dispose(); this.kings.b.dispose(); this.ceremony?.dispose(); disposeFighterMaterials()
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
         o.geometry.dispose()
@@ -704,9 +746,32 @@ async function renderSound(duel: Duel, wet: boolean): Promise<AudioBuffer> {
       case 'gun': hit(gunshot, c.t, 1, i); break
       case 'bow': hit(bowRelease, c.t, 1, i); break
       case 'saw': case 'blast': case 'fire': case 'beam': case 'ice': case 'zap': case 'void': case 'chain': case 'hum': { const voice = c.kind; hit((x) => weaponSound(x, voice), c.t, 1, i); break }
-      case 'victory': for (const [n, f] of [196, 247, 294, 392].entries()) tone(f, f * 1.005, c.t + n * 110, c.t + 1500, 0.1); break
+      case 'victory': if (duel.plan.regal) break; for (const [n, f] of [196, 247, 294, 392].entries()) tone(f, f * 1.005, c.t + n * 110, c.t + 1500, 0.1); break
     }
   })
+  if (duel.plan.regal && duel.plan.mode !== 'draw') {
+    const from = realAt(duel, duel.finishAt + DANCE)
+    const note = (type: OscillatorType, f: number, at: number, long: number, gain: number, attack = 0.02) => {
+      const o = ac.createOscillator(), g = ac.createGain(), t = (from + at) / 1000
+      o.type = type; o.frequency.value = f
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + long / 1000)
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + long / 1000 + 0.05)
+    }
+    if (duel.plan.regal === 'canterbury') {
+      for (const [at, f, long] of [[100, 392, 260], [380, 392, 160], [560, 523, 500], [1100, 659, 420], [1550, 784, 1400], [3100, 523, 300], [3420, 659, 300], [3740, 784, 1600]] as const) for (const [mult, g] of [[1, 0.09], [2, 0.03], [0.5, 0.05]] as const) note('triangle', f * mult, at, long, g)
+      note('sawtooth', 130.8, 3100, 2200, 0.025, 0.3)
+      for (let i = 0; i < 9; i++) for (const [mult, g] of [[1, 0.09], [2.76, 0.04], [5.4, 0.015]] as const) note('sine', [880, 784, 698, 587][i % 4]! * mult, 5600 + i * 270, 1100, g, 0.004)
+    } else if (duel.plan.regal === 'mali') {
+      const scale = [293.7, 329.6, 392, 440, 493.9, 587.3]
+      for (let i = 0; i < 52; i++) note('triangle', scale[[0, 2, 4, 3, 5, 4, 2, 1][i % 8]!]!, 700 + i * 145, 520, i % 8 ? 0.11 : 0.15, 0.004)
+      for (let i = 0; i < 24; i++) { const at = 1300 + i * 330; hit((x) => bodyFall(x, false), from + at, i % 4 === 0 ? 1 : 1.9, i) }
+    } else {
+      note('sawtooth', 87.3, 200, 8000, 0.035, 1.2)
+      note('triangle', 174.6, 800, 7200, 0.05, 1.5)
+      for (let i = 0; i < 9; i++) note('sine', 523 + [0, 65, 131, 196][i % 4]!, 3200 + i * 420, 700, 0.045, 0.25)
+      for (let i = 0; i < 12; i++) { const at = 500 + i * 600; hit((x) => bodyFall(x, false), from + at, 0.6, i) }
+    }
+  }
   return ac.startRendering()
 }
 
@@ -765,6 +830,7 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
     bars[c] = el('div', 'cine-life', side)
     el('u', '', bars[c]); el('s', '', bars[c]) // the pale trail behind, then what is left
   }
+  const cut = el('div', 'cine-cut', root)
   const shout = el('div', 'cine-shout', root)
   const prompt = el('div', 'cine-tap', root, 'Tap to finish')
   const winner = spec.winner === 'w' ? 'White' : 'Black'
@@ -811,9 +877,12 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
   const cues = shot.duel.cues
   const killAt = realAt(shot.duel, shot.duel.killAt)
   // The wait for the winner's tap: the story stops, the dazed king keeps swaying.
-  const holdAt = spec.tap && spec.mode !== 'draw' ? realAt(shot.duel, shot.duel.drawAt) : Infinity
+  const movie = !!spec.movie && spec.mode !== 'draw'
+  const holdAt = spec.tap && !movie && spec.mode !== 'draw' ? realAt(shot.duel, shot.duel.drawAt) : Infinity
+  // A movie finish joins the story just before the weapon comes out.
+  const from = movie ? realAt(shot.duel, shot.duel.drawAt - 1100) : 0
   let thumped = 0, raf = 0, last = 0
-  const timing = paceOf(spec.short)
+  const timing = movie ? { ...paceOf(spec.short), in: 260 } : paceOf(spec.short)
   let began = 0, start = 0, ending = 0
   let waitingSince = 0, waited = 0, released = false, tapped = false, skipped = false
   const gaps: number[] = []
@@ -829,7 +898,7 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
     renderer.domElement.style.opacity = leaving ? '1' : String(Math.min(1, rise * 3)) // the flat board dissolves into this one
     const sinceKill = t - killAt
     const inside = rise >= 1
-    flash.style.opacity = String(inside && spec.mode !== 'draw' && sinceKill >= 0 && sinceKill < 170 ? 0.75 * (1 - sinceKill / 170) : 0)
+    flash.style.opacity = String(inside && spec.mode !== 'draw' && sinceKill >= 0 && sinceKill < 170 ? 0.4 * (1 - sinceKill / 170) : 0)
     root.classList.toggle('frozen', inside && f.frozen)
     root.classList.toggle('inside', inside)
     const d = shot.duel
@@ -839,7 +908,12 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
       bars[c].classList.toggle('low', left < 0.25)
       bars[c].classList.toggle('sliver', left > 0 && left < 0.1)
     }
-    const word = inside && spec.mode !== 'draw' && f.world > 150 && f.world < d.drawAt - 500 ? `Finish ${loser} King!` : f.world > d.finishAt + DANCE ? `${winner} wins!` : ''
+    const rite = shot.honoured(winner)
+    const opening = movie ? (spec.mode === 'execution' || spec.line.includes('time') ? spec.line : 'Checkmate!') : `Finish ${loser} King!`
+    const word = !inside || spec.mode === 'draw' ? '' : rite ? rite.words : f.world > 150 && f.world < d.drawAt - (movie ? 150 : 500) ? opening : f.world > d.finishAt + DANCE ? `${winner} wins!` : ''
+    // A dip through black into the ceremony, so it reads as a new chapter and not a jump.
+    cut.style.opacity = rite && rite.s < 0.6 ? String(1 - rite.s / 0.6) : '0'
+    root.classList.toggle('honour', !!rite)
     if (word && shout.textContent !== word) shout.textContent = word
     shout.classList.toggle('on', !!word)
     shout.classList.toggle('title', f.title && inside && f.world <= d.finishAt + DANCE)
@@ -847,7 +921,7 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
 
   const loop = (now: number) => {
     raf = requestAnimationFrame(loop)
-    if (!began) { began = now; draw(0, 0, 0); return }
+    if (!began) { began = now; draw(from, 0, 0); return }
     else gaps.push(now - last)
     last = now
     if (ending) { // back up to the board, then the result
@@ -856,8 +930,12 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
       if (u <= 0) { cancelAnimationFrame(raf); root.classList.add('ended'); onResult?.(); console.log('[cine]', JSON.stringify(stats())) }
       return
     }
-    if (now - began < timing.in && !skipped) { draw(0, 0, (now - began) / timing.in); return }
-    if (!start) { start = now; playSound() }
+    if (now - began < timing.in && !skipped) { draw(from, 0, (now - began) / timing.in); return }
+    if (!start) {
+      start = now - from
+      playSound(sound, from / 1000)
+      while (thumped < cues.length && cues[thumped]!.t < from) thumped++
+    }
     let t = now - start
     if (!released && t >= holdAt) {
       if (!waitingSince) { waitingSince = now; playSound(heart, 0, true); prompt.classList.add('on') }
@@ -901,8 +979,10 @@ export async function playCinematic(spec: CineSpec, audio?: AudioContext, signal
     }
     // One gesture does the obvious thing: finish him while waiting, otherwise jump to the result.
     const tap = () => {
+      // A finger still on the board at checkmate must not skip the finish unseen.
+      if (movie && began && performance.now() - began < 700) return
       // A tap before the wait means they are ready: no need to stop for them.
-      if (spec.tap && !released) tapped = true
+      if (spec.tap && !movie && !released) tapped = true
       else if (!ending) skipped = true
     }
     const key = (e: KeyboardEvent) => {

@@ -15,6 +15,7 @@ import { AITransport } from './transport/ai'
 import { humanPace } from './transport/pace'
 import { createWorkerEngine } from './transport/workerEngine'
 import { PeerSession, type Deal, type Speakers } from './transport/peer'
+import { agree, type Celebrate, type Finish } from './cine/agree'
 import { closeLobby, openLobby } from './ui/lobby'
 import { Sfx } from './audio/engine'
 import { moodOf } from './audio/mood'
@@ -98,6 +99,9 @@ const cineOpts = () => {
     board: last?.kind === 'gameover' ? last.boardAfter : plies[plies.length - 1]?.boardAfter ?? boardOf(new Chess()),
     orientation: mine,
     short: $<HTMLInputElement>('shortend').checked,
+    movie: $<HTMLInputElement>('movie').checked,
+    celebrate: $<HTMLSelectElement>('celebrate').value as Celebrate,
+    agreed,
     stats: withRating(gameStats(game!.log, performance.now() - startedAt)),
   }
 }
@@ -107,7 +111,7 @@ async function playScene(kind: 'end' | 'preview', onResult?: () => void) {
   const mineNow = (scene = new AbortController())
   sfx.unlock()
   const c = await loadCine()
-  const spec = kind === 'end' ? c.specForGame(game.log, game.roster, cineOpts()) : c.specForPreview(game.roster, cineOpts())
+  const spec = kind === 'end' ? c.specForGame(game.log, game.roster, cineOpts()) : c.specForPreview(game.roster, { ...cineOpts(), agreed: undefined })
   if (!spec || mineNow.signal.aborted) return
   if (!hushed() && extras()) sfx.run(kingsMeet)
   music.duck(14_000)
@@ -183,7 +187,7 @@ let currentRenderer: RendererKind | undefined
 const sfx = new Sfx(RECIPES)
 const music = new Music()
 // The settings not saved elsewhere. Restored here, before anything reads them.
-for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead', 'entry']) {
+for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead', 'entry', 'movie', 'celebrate']) {
   const el = $<HTMLInputElement | HTMLSelectElement>(id), key = `bc:set:${id}`
   const box = el instanceof HTMLInputElement
   const kept = localStorage.getItem(key)
@@ -202,6 +206,13 @@ $<HTMLInputElement>('sound').checked = saved.on ?? true
 $<HTMLInputElement>('vol').value = String(saved.vol ?? 70)
 $<HTMLInputElement>('music').checked = saved.music ?? true
 $<HTMLInputElement>('mvol').value = String(saved.mvol ?? 45)
+/** For a game with another device: how it will end, the same on both screens. */
+let agreed: (Finish & { seed: number }) | undefined
+function settleFinish(theirs: Parameters<typeof agree>[0]) {
+  let seen: string[] = []
+  try { seen = JSON.parse(localStorage.getItem('bc:finishers') ?? '[]') as string[] } catch { /* start over */ }
+  return agree(theirs, $<HTMLSelectElement>('celebrate').value as Celebrate, seen, localStorage.getItem('bc:regal') ?? '')
+}
 let session: PeerSession | undefined // the line to another device, while there is one
 // The master switch on the home screen: everything, just the sounds of play, or nothing.
 type Loudness = 'all' | 'moves' | 'off'
@@ -370,7 +381,7 @@ let startedAt = 0
 function connectDevice() {
   openLobby((link, host) => {
     session?.close()
-    session = new PeerSession(link, host)
+    session = new PeerSession(link, host, settleFinish)
     session.onGame = (deal, transport) => {
       $<HTMLSelectElement>('mode').value = 'peer'
       void newGame({ deal, transport })
@@ -466,6 +477,7 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
     orientation = human
   }
 
+  agreed = peer?.deal.finish ? { ...peer.deal.finish, seed: peer.deal.seed } : undefined
   view.setOrientation(orientation)
   mine = orientation
   const you = `You \u00b7 ${loadRating().value}`
