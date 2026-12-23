@@ -1,9 +1,9 @@
-**Redmate 1.2** by Story Nyingi Game Studios. Fierce battles, Fatal Finishes.
+**Redmate 1.3** by Story Nyingi Game Studios. Fierce battles, Fatal Finishes.
 
-- Regal finishes: a coronation and throne, a griot's song, or a raising on white felt, each with its own dress
-- Movie finish: checkmate cuts straight to the final blow (tap to skip; turn it off in Settings)
-- Nothing stands between you and the killing blow
-- Two devices playing each other now see the same finish
+- Play a friend anywhere: send one link, they tap it. Or read them three words.
+- Friends without the app can play in the browser: https://nyingimaina.github.io/redmate/
+- The app now tells you when a new version is out, and only updates if you say so
+- No accounts and no game server: moves go straight between the two phones
 
 Download `redmate.apk`, open it on your Android phone and allow installs from your browser when asked.
-It installs over 1.0 and 1.1. Contains stylised violence; gore can be toned down or turned off in Settings.
+It installs over earlier versions. Invites use public meeting-point and address services, which can see your IP address; some networks still block a direct connection.
