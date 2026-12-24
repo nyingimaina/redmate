@@ -12,6 +12,11 @@ const over = (result: 'w' | 'b' | 'draw', reason: string): GameEvent[] => [{ kin
 ok(sceneFor(over('w', 'checkmate'))?.style === 'rook', 'the mating piece decides the finish')
 ok(sceneFor(over('w', 'resignation'))?.style === 'yield' && !sceneFor(over('w', 'time'))?.attacker, 'no blow for a king who gives up or runs out of time')
 ok(sceneFor(over('draw', 'stalemate'))?.title === 'Stalemate', 'a draw is named')
+const ply = { kind: 'ply', from: 'a1', to: 'a8', captured: { piece: { type: 'n', color: 'b' }, square: 'a8' } } as unknown as GameEvent
+const live = sceneFor([ply, ...over('w', 'checkmate')], true)
+ok(live?.move?.from === 'a1' && live.move.taken?.type === 'n', 'a live finish knows the move it has to make, and what it takes')
+ok(sceneFor([ply, ...over('w', 'checkmate')])?.move === undefined, 'a replayed finish starts from the final position')
+ok(cues('rook', true).some((c) => c.kind === 'tap') && !cues('rook', true).some((c) => c.kind === 'lift'), 'the move is heard being set down')
 ok(sceneFor([]) === undefined, 'nothing until the game is over')
 
 const styles: Style[] = ['pawn', 'knight', 'bishop', 'rook', 'queen', 'yield', 'draw']

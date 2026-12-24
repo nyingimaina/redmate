@@ -15,6 +15,8 @@ export interface StyledPresenter extends Presenter {
   /** Capture animation length: 1 quick, 1.5 normal, 2.2 dramatic. */
   tempo: number
   onPly?: (ev: PlyEvent) => void
+  /** Asked on the mating move: true leaves the board as it was, for the ending to make that move itself. */
+  handOver?: (ev: PlyEvent) => boolean
   /** Sound/side-effect cues ("atk:slash", "death:scream", "move", "stop"). Presenter-agnostic ids. */
   onCue?: (id: string) => void
   setOrientation(c: Color): void

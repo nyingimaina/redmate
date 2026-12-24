@@ -213,8 +213,15 @@ export class Music {
     this.halt()
     const t0 = this.ac.currentTime + 0.1
     finale({ ac: this.ac, out: this.bus, t0, p: 1, rnd: Math.random, ...this.noiseBufs }, result, counts)
+    // The crowd is the event now: lift the film's duck, and play well above the level of the music.
+    const level = this.enabled ? Math.min(0.85, this.volume * 2) : 0
+    const now = this.ac.currentTime
+    this.duckG?.gain.cancelScheduledValues(now)
+    this.duckG?.gain.setValueAtTime(1, now)
     const g = this.master.gain
-    g.setValueAtTime(this.enabled ? this.volume : 0, t0 + 5.5)
+    g.cancelScheduledValues(now)
+    g.setValueAtTime(level, now)
+    g.setValueAtTime(level, t0 + 5.5)
     g.linearRampToValueAtTime(0, t0 + 9.5) // let the chord ring, then fade out
   }
 

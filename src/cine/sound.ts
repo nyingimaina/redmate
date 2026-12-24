@@ -37,10 +37,10 @@ const PLAY: Record<Cue['kind'], (c: Ctx) => void> = {
 }
 
 /** The whole soundtrack, rendered ahead so nothing is synthesised while the film plays. */
-export async function renderSound(style: Style): Promise<AudioBuffer> {
+export async function renderSound(style: Style, moved = false): Promise<AudioBuffer> {
   const sr = 32000
   const ac = new OfflineAudioContext(1, Math.ceil(sr * (duration(style) / 1000 + 0.8)), sr)
   const out = buildChain(ac).input
-  cues(style).forEach((cue, i) => PLAY[cue.kind](makeCtx(ac, out, { t0: cue.t / 1000, seed: 41 + i })))
+  cues(style, moved).forEach((cue, i) => PLAY[cue.kind](makeCtx(ac, out, { t0: cue.t / 1000, seed: 41 + i })))
   return ac.startRendering()
 }

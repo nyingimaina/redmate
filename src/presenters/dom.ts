@@ -69,6 +69,10 @@ export class DomPresenter implements StyledPresenter {
   tempo = 1.5
   orientation: Color = 'w'
   onPly?: (ev: PlyEvent) => void
+  handOver?: (ev: PlyEvent) => boolean
+  /** The mating move, while the ending has it and the board has not caught up. */
+  private handed?: PlyEvent
+  private handTimer?: ReturnType<typeof setTimeout>
 
   private root!: HTMLElement
   private wrap!: HTMLElement
@@ -138,6 +142,7 @@ export class DomPresenter implements StyledPresenter {
   }
 
   destroy() {
+    clearTimeout(this.handTimer)
     this.cues.cancel()
     window.removeEventListener('keydown', this.onKey)
     this.cleanup()
@@ -174,6 +179,8 @@ export class DomPresenter implements StyledPresenter {
 
   setRoster(roster: Roster) {
     this.roster = roster
+    clearTimeout(this.handTimer)
+    this.handed = undefined
     this.fallenSq = undefined // a new game starts upright and quiet
     this.marks = {} // and on a clean board
     this.past = this.tapped = undefined
@@ -357,6 +364,17 @@ export class DomPresenter implements StyledPresenter {
     if (ev.kind === 'gameover') {
       const fp = planFinale(ev)
       this.onCue?.(fp.cue)
+      const handed = this.handed
+      this.handed = undefined
+      if (handed) { // the ending is covering the board: bring it up to date once it has
+        this.setStatus(`${ev.result === 'w' ? 'White' : 'Black'} wins by ${ev.reason}`)
+        this.handTimer = setTimeout(() => {
+          this.fallenSq = ev.loserKing
+          this.marks = { from: handed.from, to: handed.to, check: ev.loserKing }
+          this.setPosition(ev.boardAfter)
+        }, 900)
+        return
+      }
       if (ev.loserKing) this.fallenSq = ev.loserKing
       this.roles.clear()
       for (const sq of fp.winners) this.roles.set(sq, 'win')
@@ -370,6 +388,7 @@ export class DomPresenter implements StyledPresenter {
     this.tapped = undefined
     this.onPly?.(ev)
     const still = this.alwaysSkip || document.hidden // nobody is watching: don't stall the game
+    if (ev.mate && !still && this.handOver?.(ev)) { this.handed = ev; return }
     this.playing = !still
     this.beginSkip()
     const check = ev.check && !ev.mate ? checkOn(ev.boardAfter, ev.mover === 'w' ? 'b' : 'w') : undefined

@@ -114,6 +114,10 @@ export class PixiPresenter implements StyledPresenter {
   tempo = 1.5
   orientation: Color = 'w'
   onPly?: (ev: PlyEvent) => void
+  handOver?: (ev: PlyEvent) => boolean
+  /** The mating move, while the ending has it and the board has not caught up. */
+  private handed?: PlyEvent
+  private handTimer?: ReturnType<typeof setTimeout>
   onCue?: (id: string) => void
   private cues = new CueRunner()
   private fallenSq?: Square // the checkmated king stays down
@@ -189,6 +193,7 @@ export class PixiPresenter implements StyledPresenter {
   }
 
   destroy() {
+    clearTimeout(this.handTimer)
     this.destroyed = true
     this.cues.cancel()
     window.removeEventListener('keydown', this.onKey)
@@ -220,6 +225,8 @@ export class PixiPresenter implements StyledPresenter {
 
   setRoster(roster: Roster) {
     this.roster = roster
+    clearTimeout(this.handTimer)
+    this.handed = undefined
     this.fallenSq = undefined // a new game starts upright and quiet
     this.marks = {} // and on a clean board
     this.past = this.tapped = undefined
@@ -524,6 +531,17 @@ export class PixiPresenter implements StyledPresenter {
     if (ev.kind === 'gameover') {
       const fp = planFinale(ev)
       this.onCue?.(fp.cue)
+      const handed = this.handed
+      this.handed = undefined
+      if (handed) { // the ending is covering the board: bring it up to date once it has
+        this.setStatus(`${ev.result === 'w' ? 'White' : 'Black'} wins by ${ev.reason}`)
+        this.handTimer = setTimeout(() => {
+          this.fallenSq = ev.loserKing
+          this.marks = { from: handed.from, to: handed.to, check: ev.loserKing }
+          this.setPosition(ev.boardAfter)
+        }, 900)
+        return
+      }
       this.setStatus(ev.result === 'draw' ? `Draw (${ev.reason})` : `${ev.result === 'w' ? 'White' : 'Black'} wins by ${ev.reason}`)
       if (ev.loserKing) this.fallenSq = ev.loserKing
       this.setPosition(ev.boardAfter)
@@ -538,6 +556,7 @@ export class PixiPresenter implements StyledPresenter {
     this.tapped = undefined
     this.onPly?.(ev)
     const still = this.alwaysSkip || document.hidden // nobody is watching: don't stall the game
+    if (ev.mate && !still && this.handOver?.(ev)) { this.handed = ev; return }
     this.playing = !still
     this.skipFlag = false
     this.info(undefined)

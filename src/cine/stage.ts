@@ -69,6 +69,10 @@ export class Film {
   private side = new THREE.Vector3(0, 0, 1)
   private shapes = new Map<string, THREE.BufferGeometry>()
   private kingFoot: THREE.Vector3
+  /** The winning move, still to be made: who travels, what is taken, and the pawn that will be promoted. */
+  private movers: { man: Man; from: THREE.Vector3 }[] = []
+  private taken?: Man
+  private pawn?: Man
   private loser: Color
 
   constructor(readonly spec: Scene, private orientation: Color, background: THREE.Color) {
@@ -96,6 +100,17 @@ export class Film {
       this.men.push({ obj, home, type: p.type, color: p.color, mat })
     }
     const at = (sq: Square) => this.men.find((m) => m.home.equals(place(sq)))!
+    const { move } = spec
+    if (move) {
+      for (const [from, to] of [[move.from, move.to], ...(move.rook ? [[move.rook.from, move.rook.to]] : [])] as [Square, Square][]) this.movers.push({ man: at(to), from: place(from) })
+      const extra = (type: PieceType, color: Color, sq: Square): Man => {
+        const mat = stone(color), obj = carve(type, color, this.shapes, mat), home = place(sq)
+        this.scene.add(obj)
+        return { obj, home, type, color, mat }
+      }
+      if (move.taken) this.taken = extra(move.taken.type, move.taken.color, move.taken.square)
+      if (move.was) this.pawn = extra(move.was, this.movers[0]!.man.color, move.from)
+    }
     this.king = at(spec.king)
     this.attacker = spec.attacker ? at(spec.attacker) : undefined
     this.loser = this.king.color
@@ -192,14 +207,17 @@ export class Film {
   /** Where the camera stands once it has come down: side on to the blow, on the viewer's side. */
   private shot(w: number) {
     const home = this.attacker?.home ?? this.kingFoot
-    const apart = home.distanceTo(this.kingFoot)
+    // While the winning move is being made, the frame takes in where it set out from.
+    const set = this.movers.find((m) => m.man === this.attacker)?.from ?? this.movers[0]?.from
+    const seen = set ? home.clone().lerp(set, 1 - span(w, timing(this.spec.style).start - 250, timing(this.spec.style).start + 250)) : home
+    const apart = seen.distanceTo(this.kingFoot)
     const near = this.orientation === 'w' ? 1 : -1
     const side = this.side.clone()
     if (Math.abs(side.z) > 0.2 ? side.z * near < 0 : side.x * this.kingFoot.x > 0) side.negate()
     const { style } = this.spec, { hit, end, start } = timing(style)
     // Wide enough for the whole approach, then closing on the king once he is struck.
     const close = style === 'draw' || style === 'yield' ? 0 : span(w, hit - 150, hit + 650)
-    const wide = home.clone().lerp(this.kingFoot, 0.5)
+    const wide = seen.clone().lerp(this.kingFoot, 0.5)
     wide.y = style === 'knight' ? 0.45 + 0.7 * span(w, start, start + 300) * (1 - close) : style === 'queen' ? 0.45 + 0.5 * span(w, start, start + 500) * (1 - close) : 0.45
     // After the blow, watch where the pieces go.
     const after = this.kingFoot.clone().addScaledVector(this.dir, style === 'rook' ? 0.9 * (1 - span(w, hit + 800, hit + 1700)) : style === 'pawn' ? 0.35 : 0.1).setY(0.4)
@@ -219,6 +237,7 @@ export class Film {
     const w = worldAt(style, t)
     for (const m of this.men) { m.obj.position.copy(m.home); m.obj.quaternion.identity(); m.obj.visible = true; m.obj.scale.setScalar(1) }
 
+    this.travel(w, start)
     this.strike(w, start, hit)
     for (const k of this.knocks) if (w > k.at) fall(k.man.obj, k.man.home, k.dir, (w - k.at) / 1000, k.push, k.man.type)
 
@@ -275,6 +294,30 @@ export class Film {
       m.mat.opacity = clear
       if (clear <= 0.02) m.obj.visible = false // gone altogether, not a ghost
     }
+  }
+
+  /** The last move of the game, made here: lifted over, set down, and whatever stood there thrown off. */
+  private travel(w: number, start: number) {
+    const set = start - 200
+    const u = span(w, set - 500, set)
+    for (const { man, from } of this.movers) {
+      man.obj.position.lerpVectors(from, man.home, u)
+      man.obj.position.y = Math.sin(Math.PI * u) * (man.type === 'n' ? 0.9 : 0.35)
+    }
+    const mover = this.movers[0]
+    if (this.pawn && mover) { // a pawn until it arrives
+      this.pawn.obj.position.copy(mover.man.obj.position)
+      this.pawn.obj.visible = w < set
+      mover.man.obj.visible = w >= set
+    }
+    const gone = this.taken
+    if (!gone || !mover) return
+    const age = Math.max(0, w - (set - 90)) / 1000
+    const way = gone.home.clone().sub(mover.from).setY(0).normalize()
+    gone.obj.position.copy(gone.home).addScaledVector(way, age * 2.6)
+    gone.obj.position.y = Math.max(0, age * 2.4 - age * age * 6)
+    gone.obj.quaternion.copy(tilt(way, Math.min(age * 6, 1.5)))
+    gone.obj.visible = age < 0.6
   }
 
   /** The mating piece's move on the king. */
@@ -414,7 +457,7 @@ export async function playCinematic(o: FilmOptions, audio?: AudioContext, signal
   window.addEventListener('resize', fit)
   // Draw the broken king once before the clock starts, so nothing is built in mid-blow.
   for (const at of [realAt(spec.style, hit + 200), total, 0]) { film.render(at); renderer.render(film.scene, film.camera) }
-  const sound = audio && o.volume > 0 ? await renderSound(spec.style).catch(() => undefined) : undefined
+  const sound = audio && o.volume > 0 ? await renderSound(spec.style, !!spec.move).catch(() => undefined) : undefined
 
   let source: AudioBufferSourceNode | undefined
   const playSound = () => {
@@ -433,7 +476,7 @@ export async function playCinematic(o: FilmOptions, audio?: AudioContext, signal
     title.classList.toggle('on', spec.style !== 'draw' && after > 1100 && !root.classList.contains('ended'))
   }
 
-  const beats = cues(spec.style)
+  const beats = cues(spec.style, !!spec.move)
   let raf = 0, start = 0, struck = 0, ended = false
   const finish = () => {
     ended = true

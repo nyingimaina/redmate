@@ -96,13 +96,15 @@ const cineOpts = () => ({
   volume: $<HTMLInputElement>('sound').checked && !hushed() && extras() ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
   stats: withRating(gameStats(game!.log, performance.now() - startedAt)),
 })
+/** The mating move was left for the ending to make. */
+let handed = false
 async function playScene(kind: 'end' | 'preview', onResult?: () => void) {
   if (!game) return
   scene?.abort()
   const mineNow = (scene = new AbortController())
   sfx.unlock()
   const c = await loadCine()
-  const shown = kind === 'end' ? c.sceneFor(game.log) : c.nextPreview()
+  const shown = kind === 'end' ? c.sceneFor(game.log, handed) : c.nextPreview()
   if (!shown || mineNow.signal.aborted) return
   music.duck(9_000)
   const { rematch } = await c.playCinematic({ ...cineOpts(), scene: shown }, sfx.context, mineNow.signal, onResult)
@@ -177,7 +179,7 @@ let currentRenderer: RendererKind | undefined
 const sfx = new Sfx(RECIPES)
 const music = new Music()
 // The settings not saved elsewhere. Restored here, before anything reads them.
-for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead', 'entry']) {
+for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead', 'entry', 'livefinish']) {
   const el = $<HTMLInputElement | HTMLSelectElement>(id), key = `bc:set:${id}`
   const box = el instanceof HTMLInputElement
   const kept = localStorage.getItem(key)
@@ -278,7 +280,9 @@ function applySettings(p: StyledPresenter) {
   p.gore = $<HTMLSelectElement>('gore').value as GoreLevel
   p.pack = $<HTMLSelectElement>('pack').value as WeaponPack
   p.alwaysSkip = $<HTMLInputElement>('skipall').checked
+  p.handOver = () => (handed = $<HTMLInputElement>('livefinish').checked && $<HTMLInputElement>('cine').checked && !$<HTMLInputElement>('skipall').checked)
   p.onPly = (ev) => {
+    handed = false
     if (at !== undefined) { at = undefined; p.review() } // a new move: back to now to watch it
     if ($<HTMLSelectElement>('mode').value !== 'hot' && ev.mover !== mine && !ev.mate) {
       const threat = threatTo(ev.boardAfter, mine)

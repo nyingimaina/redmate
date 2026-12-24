@@ -14,6 +14,16 @@ export interface Scene {
   winner: Color
   title: string
   line: string
+  /** The winning move, when the film is to make it: the board has not shown it yet. */
+  move?: Move
+}
+export interface Move {
+  from: Square
+  to: Square
+  taken?: { type: PieceType; color: Color; square: Square }
+  /** What set out, if it was a pawn that arrives as something else. */
+  was?: PieceType
+  rook?: { from: Square; to: Square }
 }
 
 const STYLE: Record<PieceType, Style> = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'yield' }
@@ -34,7 +44,7 @@ export function matingSquare(board: BoardState, loser: Color, last?: Square): Sq
 }
 
 /** The ending of a finished game, or undefined while it is still being played. */
-export function sceneFor(log: readonly GameEvent[]): Scene | undefined {
+export function sceneFor(log: readonly GameEvent[], live = false): Scene | undefined {
   const end = log[log.length - 1]
   if (end?.kind !== 'gameover') return undefined
   const board = end.boardAfter
@@ -47,7 +57,17 @@ export function sceneFor(log: readonly GameEvent[]): Scene | undefined {
   const attacker = end.reason === 'checkmate' ? matingSquare(board, loser, last?.kind === 'ply' ? last.to : undefined) : undefined
   const style = attacker ? STYLE[board[attacker]!.type] : 'yield'
   const title = end.reason === 'resignation' ? `${colour(loser)} yields` : end.reason === 'time' ? `${colour(loser)} is out of time` : 'Checkmate'
-  return { style, board, king, attacker, winner, title, line: `${colour(winner)} wins` }
+  const scene: Scene = { style, board, king, attacker, winner, title, line: `${colour(winner)} wins` }
+  if (live && attacker && last?.kind === 'ply') {
+    const taken = last.captured
+    scene.move = {
+      from: last.from, to: last.to,
+      ...(taken ? { taken: { type: taken.piece.type, color: taken.piece.color, square: taken.square } } : {}),
+      ...(last.promotion ? { was: 'p' as const } : {}),
+      ...(last.castle ? { rook: { from: last.castle.rookFrom, to: last.castle.rookTo } } : {}),
+    }
+  }
+  return scene
 }
 
 /** Set positions for looking at each finish without playing a game to its end. */
@@ -97,11 +117,12 @@ export function realAt(style: Style, world: number) {
 }
 export const duration = (style: Style) => realAt(style, timing(style).end)
 
-export function cues(style: Style): Cue[] {
+export function cues(style: Style, moved = false): Cue[] {
   if (style === 'draw') return []
   const { start, hit } = timing(style)
   const at = (t: number, kind: Cue['kind']): Cue => ({ t: realAt(style, t), kind })
   if (style === 'yield') return [at(start + 620, 'thud'), at(start + 900, 'clatter')]
+  if (moved) return [at(start - 210, 'tap'), ...cues(style).filter((c) => c.kind !== 'lift')] // the move is set down
   if (style === 'pawn') return [at(start + 300, 'tap'), at(start + 850, 'tap'), at(hit, 'tap'), at(hit + 900, 'crack'), at(hit + 1000, 'clatter')]
   return [
     at(start - 150, 'lift'), at(hit - Math.min(450, TRAVEL[style]), 'whoosh'),
