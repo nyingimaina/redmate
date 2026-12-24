@@ -253,7 +253,29 @@ export class Soldier {
     band.quaternion.copy(wquat(arm).invert().multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), along.clone().normalize())))
     band.position.copy(arm.worldToLocal(wpos(arm).add(along.multiplyScalar(0.45))))
     arm.add(band)
+    if (look.pieceType === 'k' || look.pieceType === 'q') this.crown(d('Head')!)
     this.set([['Idle_Loop', 0, 1]])
+  }
+
+  /** A tall spiked crown: rank has to read at sprite size. */
+  private crown(head: THREE.Object3D) {
+    const white = this.look.side === 'w'
+    const gold = new THREE.MeshLambertMaterial(white ? { color: 0xf2bc2c, emissive: 0x5a3c00 } : { color: 0x1c1c22, emissive: 0x2a0206 })
+    const point = white ? gold : new THREE.MeshLambertMaterial({ color: 0xd8101f, emissive: 0x70040a })
+    const crown = new THREE.Group()
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.138, 0.085, 14, 1, true), gold)
+    ring.material.side = THREE.DoubleSide
+    crown.add(ring)
+    for (let i = 0; i < 8; i++) {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.034, i % 2 ? 0.11 : 0.17, 5), point)
+      spike.position.set(Math.cos((i * Math.PI) / 4) * 0.142, i % 2 ? 0.095 : 0.125, Math.sin((i * Math.PI) / 4) * 0.142)
+      crown.add(spike)
+    }
+    const size = head.getWorldScale(new THREE.Vector3())
+    crown.scale.set(1 / size.x, 1 / size.y, 1 / size.z)
+    crown.quaternion.copy(wquat(head).invert())
+    crown.position.copy(head.worldToLocal(wpos(head).add(new THREE.Vector3(0, 0.21, 0))))
+    head.add(crown)
   }
 
   /** Blend of clips at explicit times -> source pose -> target bones. */
