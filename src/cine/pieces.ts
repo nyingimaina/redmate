@@ -1,5 +1,5 @@
-// The chess pieces themselves, turned from ivory and walnut. Used by the endings and the titles.
-// Shapes and grain are made here in code; there is nothing to download.
+// The chess pieces themselves, cut from white marble and black stone. Used by the endings and the titles.
+// Shapes and veining are made here in code; there is nothing to download.
 import * as THREE from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { Color, PieceType } from '../core/types'
@@ -56,37 +56,57 @@ export function carve(type: PieceType, color: Color, shapes: Map<string, THREE.B
   return group
 }
 
-const grains = new Map<Color, THREE.CanvasTexture>()
-/** Grain running along the turning: faint on ivory, soft streaks on walnut. */
-function grain(side: Color) {
-  let t = grains.get(side)
+const veins = new Map<Color, THREE.CanvasTexture>()
+/** White marble with grey veins, or near-black stone flecked and veined with pale. */
+function veining(side: Color) {
+  let t = veins.get(side)
   if (t) return t
   const c = document.createElement('canvas')
   c.width = c.height = 256
   const g = c.getContext('2d')!
   let n = side === 'w' ? 7 : 11
   const rnd = () => (n = (n * 16807) % 2147483647) / 2147483647
-  g.fillStyle = side === 'w' ? '#efe4c9' : '#53301c'
+  g.fillStyle = side === 'w' ? '#e8e4dc' : '#2b2e35'
   g.fillRect(0, 0, 256, 256)
-  const inks = side === 'w' ? ['#d9c79c', '#f8f1de', '#cdb888'] : ['#341b0e', '#6e4023', '#40230f', '#744626']
-  for (let i = 0; i < (side === 'w' ? 80 : 75); i++) {
-    g.strokeStyle = inks[Math.floor(rnd() * inks.length)]!
-    g.globalAlpha = side === 'w' ? 0.2 + rnd() * 0.25 : 0.18 + rnd() * 0.27
-    g.lineWidth = 0.6 + rnd() * (side === 'w' ? 2 : 4)
-    const x = rnd() * 256, sway = 3 + rnd() * 9, phase = rnd() * 6
-    g.beginPath()
-    for (let y = 0; y <= 256; y += 16) g.lineTo(x + Math.sin(phase + (y / 256) * Math.PI * 2) * sway, y)
+  const flecks = side === 'w' ? ['#d4d0c8', '#f6f3ec', '#c4c1bb'] : ['#15171b', '#474c56', '#626874']
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = flecks[Math.floor(rnd() * flecks.length)]!
+    g.globalAlpha = 0.25 + rnd() * 0.45
+    g.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 2.5, 1 + rnd() * 2.5)
+  }
+  g.strokeStyle = side === 'w' ? '#8d8a88' : '#aab0bb'
+  for (let i = 0; i < 9; i++) { // wandering veins
+    g.globalAlpha = 0.18 + rnd() * 0.35
+    g.lineWidth = 0.5 + rnd() * 1.8
+    let x = rnd() * 256, y = rnd() * 256
+    g.beginPath(); g.moveTo(x, y)
+    for (let k = 0; k < 14; k++) g.lineTo((x += (rnd() - 0.35) * 26), (y += (rnd() - 0.5) * 30))
     g.stroke()
   }
   t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   t.wrapS = t.wrapT = THREE.RepeatWrapping
-  grains.set(side, t)
+  veins.set(side, t)
   return t
 }
 
-/** Polished ivory or walnut. */
-export const wood = (side: Color) =>
-  new THREE.MeshPhysicalMaterial({ map: grain(side), roughness: side === 'w' ? 0.38 : 0.34, clearcoat: 0.6, clearcoatRoughness: 0.25, side: THREE.DoubleSide })
-/** Freshly broken wood: pale and dull. */
-export const heartwood = (side: Color) => new THREE.MeshStandardMaterial({ color: side === 'w' ? 0xd9c499 : 0x9a6a40, roughness: 0.9, side: THREE.DoubleSide })
+/** Polished marble or black stone. */
+export const stone = (side: Color) =>
+  new THREE.MeshPhysicalMaterial({ map: veining(side), roughness: 0.3, clearcoat: 0.5, clearcoatRoughness: 0.2, side: THREE.DoubleSide })
+/** Freshly broken stone: rough, flat-faceted. */
+export const broken = (side: Color) => new THREE.MeshStandardMaterial(side === 'w' ? { map: veining(side), color: 0xf0ede6, roughness: 0.95, flatShading: true } : { color: 0x4c525f, roughness: 0.7, flatShading: true }) // broken dark stone is paler than polished
+
+/** A jagged lump about one unit across each way; the same `seed` gives the same lump. */
+export function lump(seed: number) {
+  const geo = new THREE.IcosahedronGeometry(1, 0)
+  const at = geo.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < at.count; i++) {
+    const x = at.getX(i), y = at.getY(i), z = at.getZ(i)
+    // Corners shared between faces move together, so the lump stays closed.
+    const h = Math.sin(x * 12.9 + y * 78.2 + z * 37.7 + seed * 4.1) * 43758.5
+    const k = 0.62 + (h - Math.floor(h)) * 0.7
+    at.setXYZ(i, x * k, y * k, z * k)
+  }
+  geo.computeVertexNormals()
+  return geo
+}

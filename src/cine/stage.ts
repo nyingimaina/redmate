@@ -6,7 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import type { Color, PieceType, Square } from '../core/types'
 import { boardColors } from '../ui/theme'
 import { buzz } from '../ui/haptics'
-import { HEIGHT, PROFILE, RADIUS, carve, heartwood, points, turn, wood } from './pieces'
+import { HEIGHT, RADIUS, broken, carve, lump, stone } from './pieces'
 import { cues, duration, realAt, timing, tipped, tossed, worldAt, type Scene } from './script'
 import { renderSound } from './sound'
 import { canRecord, give, record } from './clip'
@@ -32,7 +32,7 @@ const tilt = (dir: THREE.Vector3, angle: number) => new THREE.Quaternion().setFr
 
 interface Man { obj: THREE.Group; home: THREE.Vector3; type: PieceType; color: Color; mat: THREE.MeshPhysicalMaterial }
 /** A part that comes off: thrown from where it was, spinning, until it lies still. */
-interface Shard { obj: THREE.Object3D; from: THREE.Vector3; vel: THREE.Vector3; spin: THREE.Vector3; rest: number; at: number; lie?: THREE.Quaternion }
+interface Shard { obj: THREE.Object3D; from: THREE.Vector3; vel: THREE.Vector3; spin: THREE.Vector3; rest: number; at: number }
 /** A bystander knocked over. */
 interface Knock { man: Man; at: number; dir: THREE.Vector3; push: number }
 
@@ -87,7 +87,7 @@ export class Film {
     this.board()
 
     for (const [square, p] of Object.entries(spec.board)) {
-      const mat = wood(p.color)
+      const mat = stone(p.color)
       mat.transparent = true
       const obj = carve(p.type, p.color, this.shapes, mat)
       const home = place(square as Square)
@@ -104,7 +104,7 @@ export class Film {
     else this.dir.set(1, 0, 0).multiplyScalar(this.kingFoot.x > 0 ? -1 : 1) // falls towards the middle
     this.side.crossVectors(UP, this.dir).normalize()
 
-    this.chips = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(0.05).scale(0.7, 1.5, 0.5), heartwood(this.loser), 48)
+    this.chips = new THREE.InstancedMesh(lump(99).scale(0.035, 0.028, 0.035), broken(this.loser), 90) // gravel
     this.chips.castShadow = true
     this.chips.frustumCulled = false
     this.scene.add(this.chips)
@@ -128,68 +128,46 @@ export class Film {
     this.scene.add(rim)
   }
 
-  /** What the king comes apart into, decided by who struck him. */
+  /** The king is stone, and breaks like it. Who struck him decides which way the rubble goes. */
   private break_() {
     const { style } = this.spec, { hit } = timing(style)
-    const color = this.loser, skin = wood(color), pale = heartwood(color), foot = this.kingFoot
-    const part = (meshes: THREE.Mesh[], from: THREE.Vector3, vel: THREE.Vector3, spin: THREE.Vector3, rest: number, at = hit, lie?: THREE.Quaternion) => {
-      const obj = new THREE.Group()
-      for (const m of meshes) { m.castShadow = m.receiveShadow = true; obj.add(m) }
-      obj.visible = false
-      this.scene.add(obj)
-      this.shards.push({ obj, from, vel, spin, rest, at, lie })
-    }
-    const at = (x: number, y: number, z: number) => foot.clone().add(new THREE.Vector3(x, y, z))
-
-    if (style === 'knight' || style === 'pawn') { // split down the middle, the halves falling apart
-      const profile = PROFILE.k
-      const face = new THREE.Shape(points([...profile, ...profile.slice(1, -1).reverse().map(([r, y]) => [-r, y] as [number, number])]))
-      const cut = this.dir.clone() // the split opens to either side of the blow
-      const when = style === 'pawn' ? hit + 900 : hit
-      const base = style === 'pawn' ? at(0, 0, 0).addScaledVector(this.dir, 0.95) : foot.clone()
-      for (const s of [1, -1]) {
-        // Left and right as the camera sees it, so neither half hides the other. The pawn's king lies
-        // along the line of the blow already, so his halves open across it.
-        const out = (style === 'pawn' ? this.side : this.dir).clone().multiplyScalar(s)
-        const shell = new THREE.Mesh(turn(profile, 24, 0, Math.PI), skin)
-        shell.rotation.y = Math.atan2(out.x, out.z) - Math.PI / 2
-        const flat = new THREE.Mesh(new THREE.ShapeGeometry(face), pale)
-        flat.rotation.y = Math.atan2(out.x, out.z)
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 0.05), skin)
-        post.position.set(out.x * 0.02, 1.09, out.z * 0.02)
-        const lie = style === 'pawn' ? tilt(cut, 1.5) : undefined
-        part([shell, flat, post], base.clone(), out.clone().multiplyScalar(1.2).addScaledVector(style === 'pawn' ? cut : this.side, 0.2), out, 0.02, when, lie)
-      }
-    } else if (style === 'bishop') { // cleaved: the top slides off the stump
-      const h = 0.52
-      const lower = PROFILE.k.filter(([, y]) => y <= 0.2).concat([[0.135, h], [0, h]])
-      const upper: [number, number][] = [[0, h], [0.135, h], ...PROFILE.k.filter(([, y]) => y >= 0.63)]
-      part([new THREE.Mesh(turn(lower), skin), new THREE.Mesh(new THREE.CircleGeometry(0.134, 32).rotateX(-Math.PI / 2).translate(0, h + 0.001, 0), pale)], foot.clone(), new THREE.Vector3(), new THREE.Vector3(), 0)
-      const top = [
-        new THREE.Mesh(turn(upper.map(([r, y]) => [r, y - h])), skin),
-        new THREE.Mesh(new THREE.CircleGeometry(0.134, 32).rotateX(Math.PI / 2), pale),
-        new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.22, 0.055).translate(0, 1.09 - h, 0), skin),
-        new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.18).translate(0, 1.12 - h, 0), skin),
-      ]
-      part(top, at(0, h, 0), this.side.clone().multiplyScalar(1.5).addScaledVector(this.dir, 0.5).setY(0.6), this.dir.clone().multiplyScalar(5), 0.14)
-    } else if (style === 'queen') { // shattered
-      const bands: [number, number][][] = [
-        PROFILE.k.slice(1, 5), PROFILE.k.slice(4, 7), [[0.17, 0.2], [0.14, 0.42], [0.115, 0.63]], PROFILE.k.slice(6, 11), PROFILE.k.slice(10, 15),
+    if (style !== 'draw' && style !== 'yield') {
+      const mat = broken(this.loser), foot = this.kingFoot, dir = this.dir, side = this.side
+      // The pawn's king breaks where he lands, lying along the line of the tap.
+      const fallen = style === 'pawn'
+      const when = fallen ? hit + 900 : hit
+      // Rings of lumps filling the king's shape: [height, radius of the ring, lumps, size].
+      const rings: [number, number, number, number][] = [
+        [0.07, 0.21, 7, 0.14], [0.2, 0.09, 4, 0.12], [0.36, 0.05, 3, 0.11], [0.52, 0.05, 3, 0.11],
+        [0.68, 0.12, 5, 0.11], [0.84, 0.09, 4, 0.12], [0.97, 0, 1, 0.11], [1.1, 0, 2, 0.07],
       ]
       let n = 0
-      for (const band of bands) {
-        const y = (band[0]![1] + band[band.length - 1]![1]) / 2
-        for (let w = 0; w < 5; w++, n++) {
-          const from = (w / 5) * Math.PI * 2 + n * 0.4
-          const mid = from + Math.PI / 5
-          const out = new THREE.Vector3(Math.sin(mid), 0, Math.cos(mid))
-          const geo = turn(band, 5, from, (Math.PI * 2) / 5).translate(0, -y, 0)
-          const vel = out.clone().multiplyScalar(0.6 + rand(n, 1) * 1.6).addScaledVector(this.dir, 0.5 + rand(n, 2) * 1.5).setY(0.6 + rand(n, 3) * 2.6)
-          const spin = new THREE.Vector3(rand(n, 4) - 0.5, rand(n, 5) - 0.5, rand(n, 6) - 0.5).multiplyScalar(14)
-          part([new THREE.Mesh(geo, skin)], at(0, y, 0), vel, spin, 0.06)
+      for (const [y, r, count, size] of rings) {
+        for (let k = 0; k < count; k++, n++) {
+          const a = (k / count) * Math.PI * 2 + y * 9
+          const out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a))
+          const obj = new THREE.Mesh(lump(n), mat)
+          obj.scale.set(size * (0.8 + rand(n, 1) * 0.45), size * (0.6 + rand(n, 2) * 0.45), size * (0.8 + rand(n, 3) * 0.45))
+          obj.castShadow = obj.receiveShadow = true
+          obj.visible = false
+          this.scene.add(obj)
+          const from = fallen
+            ? foot.clone().addScaledVector(dir, RADIUS.k + y).addScaledVector(out, r).setY(0.22 + out.z * r * 0.5)
+            : foot.clone().addScaledVector(out, r).setY(y)
+          // Outward from his middle, then the way the blow was going.
+          const vel = out.clone().multiplyScalar(0.7 + rand(n, 4) * 0.9)
+          let up = 0.4 + rand(n, 5) * 1.4
+          if (style === 'queen') { vel.multiplyScalar(1.5); up = 1 + rand(n, 5) * 3 }
+          else if (style === 'rook') { vel.addScaledVector(dir, 1.2 + rand(n, 6) * 2.6); up = 0.6 + rand(n, 5) * 2.4 }
+          else if (style === 'bishop') {
+            if (y > 0.45) { vel.addScaledVector(side, 1.6 + rand(n, 6)); up = 0.8 + rand(n, 5) * 0.8 } else { vel.multiplyScalar(0.55); up = 0.3 }
+          } else if (style === 'knight') up *= 0.6 // driven down into the board
+          else { vel.multiplyScalar(0.55); up *= 0.45 } // a fall, not a blow
+          vel.y = up
+          const spin = new THREE.Vector3(rand(n, 7) - 0.5, rand(n, 8) - 0.5, rand(n, 9) - 0.5).multiplyScalar(11)
+          this.shards.push({ obj, from, vel, spin, rest: obj.scale.y * 0.65, at: when })
         }
       }
-      part([new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.22, 0.055), skin), new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.18), skin)], at(0, 1.09, 0), this.dir.clone().setY(3.2), new THREE.Vector3(6, 2, 9), 0.04)
     }
     this.neighbours()
   }
@@ -255,8 +233,6 @@ export class Film {
         if (s < 0.45) this.king.obj.quaternion.copy(tilt(this.dir, Math.sin(s * 14) * 0.09 * (0.4 + s))) // teetering
         else fall(this.king.obj, this.kingFoot, this.dir, s - 0.45, 0.25, 'k')
         this.king.obj.visible = w < hit + 900
-      } else if (style === 'rook') {
-        if (w >= hit) this.launch(this.king, (w - hit) / 1000)
       } else this.king.obj.visible = w < hit
     }
 
@@ -271,21 +247,7 @@ export class Film {
       const y = over ? s.from.y + s.vel.y * age - 4.5 * age * age : flat.y
       const run = over ? age : flat.airtime
       s.obj.position.set(s.from.x + s.vel.x * run, y, s.from.z + s.vel.z * run)
-      if (this.spec.style === 'knight' || this.spec.style === 'pawn') { // a half rocks over onto its side
-        const angle = tipped(age, 1.4), slid = Math.min(age, 0.6)
-        // Standing halves go over sideways; the pawn's king is already down, so his halves roll open.
-        const roll = this.dir.clone().cross(s.spin.clone().negate()).y > 0 ? 1 : -1
-        s.obj.quaternion.copy(s.lie ? new THREE.Quaternion().setFromAxisAngle(this.dir, roll * angle).multiply(s.lie) : tilt(s.spin, angle))
-        // The outer edge of the base stays on the board as it goes over.
-        s.obj.position.set(s.from.x + s.vel.x * slid, 0.02 + (s.lie ? 0.33 : 0.33 * Math.sin(angle)), s.from.z + s.vel.z * slid)
-        // Past the edge of the board there is nothing to lie on.
-        const gone = Math.max(0, age - 0.35)
-        if (!onBoard(s.from.x + s.vel.x * 0.6, s.from.z + s.vel.z * 0.6)) { s.obj.position.y -= 4.5 * gone * gone; s.obj.position.addScaledVector(this.dir, gone * 0.3) }
-      } else {
-        s.obj.quaternion.setFromEuler(new THREE.Euler(s.spin.x * run, s.spin.y * run, s.spin.z * run))
-        // The bishop's cut top ends on its side, not balanced on an edge.
-        if (this.spec.style === 'bishop' && flat.down && !over) s.obj.quaternion.copy(tilt(this.side, Math.PI / 2))
-      }
+      s.obj.rotation.set(s.spin.x * run, s.spin.y * run, s.spin.z * run) // still once it has landed
     }
     this.scatter(w)
 
@@ -361,20 +323,7 @@ export class Film {
     }
   }
 
-  /** Rammed: the king flies, tumbling, and comes to rest or goes off the edge. */
-  private launch(king: Man, s: number) {
-    const vel = this.dir.clone().multiplyScalar(3.4)
-    const flat = tossed(s, 0.02, 2.6, 0.12)
-    const x = this.kingFoot.x + vel.x * flat.airtime, z = this.kingFoot.z + vel.z * flat.airtime
-    const over = !onBoard(x, z)
-    const run = over ? s : flat.airtime
-    king.obj.position.copy(this.kingFoot).addScaledVector(vel, run)
-    king.obj.position.y = over ? 2.6 * s - 4.5 * s * s : flat.y
-    const spins = over ? s * 7 : Math.min(flat.airtime * 9, Math.PI * 2.5) // ends on his side
-    king.obj.quaternion.copy(tilt(this.dir, flat.down && !over ? Math.PI / 2 : spins))
-  }
-
-  /** Splinters from the point of the blow. */
+  /** Grit and gravel from the point of the blow. */
   private scatter(w: number) {
     const { style } = this.spec, { hit } = timing(style)
     const at = style === 'pawn' ? hit + 900 : hit
@@ -387,7 +336,7 @@ export class Film {
       out.addScaledVector(this.dir, 0.3 + rand(i, 10))
       const flat = tossed(age, style === 'pawn' ? 0.15 : 0.3 + rand(i, 11) * 0.5, rand(i, 12) * 3, 0.02)
       d.position.set(from.x + out.x * flat.airtime, flat.y, from.z + out.z * flat.airtime)
-      d.rotation.set(flat.down ? Math.PI / 2 : age * 9 + i, rand(i, 13) * 6, flat.down ? 0 : age * 7)
+      d.rotation.set(flat.airtime * 9 + i, rand(i, 13) * 6, flat.airtime * 7)
       d.scale.setScalar(onBoard(d.position.x, d.position.z) ? 0.4 + rand(i, 14) : 0)
       d.updateMatrix()
       this.chips.setMatrixAt(i, d.matrix)

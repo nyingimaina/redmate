@@ -1,4 +1,4 @@
-// The ending as data: which piece delivers it, when things happen, and the physics of wood falling.
+// The ending as data: which piece delivers it, when things happen, and the physics of stone falling.
 // No graphics here, so it can be tested, and two devices with the same position play the same film.
 import { Chess } from 'chess.js'
 import type { BoardState, Color, GameEvent, PieceRef, PieceType, Square } from '../core/types'
@@ -105,7 +105,7 @@ export function cues(style: Style): Cue[] {
   if (style === 'pawn') return [at(start + 300, 'tap'), at(start + 850, 'tap'), at(hit, 'tap'), at(hit + 900, 'crack'), at(hit + 1000, 'clatter')]
   return [
     at(start - 150, 'lift'), at(hit - Math.min(450, TRAVEL[style]), 'whoosh'),
-    at(hit, style === 'queen' ? 'shatter' : 'crack'), at(hit + 420, 'thud'), at(hit + 560, 'clatter'),
+    at(hit, style === 'queen' ? 'shatter' : 'crack'), at(hit + 380, 'thud'), at(hit + 520, 'clatter'),
   ]
 }
 

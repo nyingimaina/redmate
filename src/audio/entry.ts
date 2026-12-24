@@ -13,7 +13,7 @@ function stoneNoise(ac: BaseAudioContext) {
   return rock
 }
 
-function grit(c: Ctx, at: number, long: number, freq: number, q: number, gain: number, type: BiquadFilterType = 'bandpass') {
+export function grit(c: Ctx, at: number, long: number, freq: number, q: number, gain: number, type: BiquadFilterType = 'bandpass') {
   const t = c.t0 + at
   const src = c.ac.createBufferSource(), f = c.ac.createBiquadFilter(), g = c.ac.createGain()
   src.buffer = stoneNoise(c.ac); f.type = type; f.frequency.value = freq; f.Q.value = q
@@ -21,7 +21,7 @@ function grit(c: Ctx, at: number, long: number, freq: number, q: number, gain: n
   src.connect(f); f.connect(g); g.connect(c.out); src.start(t, c.rnd() * 0.5, long + 0.02)
 }
 
-function boom(c: Ctx, at: number, long: number, from: number, to: number, gain: number) {
+export function boom(c: Ctx, at: number, long: number, from: number, to: number, gain: number) {
   const t = c.t0 + at
   const o = c.ac.createOscillator(), g = c.ac.createGain()
   o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + long)
