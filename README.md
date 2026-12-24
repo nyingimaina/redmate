@@ -1,7 +1,7 @@
 # Redmate
 
 Fierce battles, Fatal Finishes. Chess where captures have consequences and the game ends with the
-winning king walking over to finish the beaten one. By Story Nyingi Game Studios.
+piece that gave checkmate striking the king down, there on your board. By Story Nyingi Game Studios.
 
 **[Download for Android](https://github.com/nyingimaina/redmate/releases/latest/download/redmate.apk)**
 (Android will ask you to allow installs from your browser.) It contains stylised violence; gore can

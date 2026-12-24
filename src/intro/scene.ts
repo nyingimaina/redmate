@@ -2,7 +2,7 @@
 // and a beaten king sways on his feet until the winner walks over.
 import * as THREE from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
-import { carve } from '../cine/tabletop'
+import { carve } from '../cine/pieces'
 import { GAME_NAME, STUDIO_NAME } from '../config'
 import type { Color, PieceType } from '../core/types'
 import { wordmark } from '../ui/wordmark'

@@ -2,7 +2,7 @@
 // Same ActorProvider contract as the paper-doll, so the presenter does not know the difference.
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js'
 import * as THREE from 'three'
-import { Human, loadHumans } from '../../cine/human'
+import { Soldier, loadHumans } from './soldier3d'
 import type { Actor, Appearance, Clip, Expression } from '../types'
 import type { PixiActor, PixiActorProvider } from './paperdoll'
 
@@ -31,11 +31,11 @@ function studio() {
 }
 
 class Look {
-  private human: Human
+  private human: Soldier
   private frames = new Map<Pose, Texture[]>()
 
   constructor(kit: Kit, private look: Appearance, private set: ReturnType<typeof studio>) {
-    this.human = new Human(kit, look, false)
+    this.human = new Soldier(kit, look)
     this.human.root.rotation.y = -0.55 // three-quarter view: faces the way it fights, but shows a face
   }
 

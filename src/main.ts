@@ -15,7 +15,6 @@ import { AITransport } from './transport/ai'
 import { humanPace } from './transport/pace'
 import { createWorkerEngine } from './transport/workerEngine'
 import { PeerSession, type Deal, type Speakers } from './transport/peer'
-import { agree, type Celebrate, type Finish } from './cine/agree'
 import { wordsFrom } from './net/words'
 import { offerUpdate } from './ui/update'
 import { closeLobby, openLobby } from './ui/lobby'
@@ -30,7 +29,7 @@ import { gameStats } from './core/stats'
 import { introWanted, setIntroWanted, showIntro } from './intro/launch'
 import { DROP, ENTRY_KINGS, ENTRY_LANDS, entryDelay } from './presenters/entry'
 import { marching } from './audio/entry'
-import { checkAlarm, crumble, kingsMeet } from './audio/alerts'
+import { checkAlarm, crumble } from './audio/alerts'
 import { threatTo } from './audio/threat'
 import { attention } from './ui/attention'
 import { Tempo } from './transport/tempo'
@@ -87,39 +86,26 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paint)
 
 // ---- 3D end scene: lazy-loaded, played on the board when a game ends, before the cheers ----
 const loadCine = () => import('./cine/finale')
-/** Fetch the duel's code and models while the game is being played, so the end has less to wait for. */
-const warmCine = () => { if ($<HTMLInputElement>('cine').checked) void loadCine().then((c) => c.loadHumans()).catch(() => {}) }
+/** Fetch the ending's code while the game is being played, so the end has nothing to wait for. */
+const warmCine = () => { if ($<HTMLInputElement>('cine').checked) void loadCine().catch(() => {}) }
 /** Cancels the ending if the player moves on while it is up. */
 let scene: AbortController | undefined
 const withRating = (s: ReturnType<typeof gameStats>) => (ratingLine ? { ...s, rows: [ratingLine, ...s.rows] } : s)
-const cineOpts = () => {
-  const plies = game!.log.filter((e) => e.kind === 'ply')
-  const last = game!.log[game!.log.length - 1]
-  return {
-    gore: $<HTMLSelectElement>('gore').value as GoreLevel,
-    volume: $<HTMLInputElement>('sound').checked && !hushed() && extras() ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
-    local: ($<HTMLSelectElement>('mode').value === 'hot' ? ['w', 'b'] : [mine]) as Color[],
-    board: last?.kind === 'gameover' ? last.boardAfter : plies[plies.length - 1]?.boardAfter ?? boardOf(new Chess()),
-    orientation: mine,
-    short: $<HTMLInputElement>('shortend').checked,
-    movie: $<HTMLInputElement>('movie').checked,
-    carved: $<HTMLInputElement>('carved').checked,
-    celebrate: $<HTMLSelectElement>('celebrate').value as Celebrate,
-    agreed,
-    stats: withRating(gameStats(game!.log, performance.now() - startedAt)),
-  }
-}
+const cineOpts = () => ({
+  orientation: mine,
+  volume: $<HTMLInputElement>('sound').checked && !hushed() && extras() ? Number($<HTMLInputElement>('vol').value) / 100 : 0,
+  stats: withRating(gameStats(game!.log, performance.now() - startedAt)),
+})
 async function playScene(kind: 'end' | 'preview', onResult?: () => void) {
   if (!game) return
   scene?.abort()
   const mineNow = (scene = new AbortController())
   sfx.unlock()
   const c = await loadCine()
-  const spec = kind === 'end' ? c.specForGame(game.log, game.roster, cineOpts()) : c.specForPreview(game.roster, { ...cineOpts(), agreed: undefined })
-  if (!spec || mineNow.signal.aborted) return
-  if (!hushed() && extras()) sfx.run(kingsMeet)
-  music.duck(14_000)
-  const { rematch } = await c.playCinematic(spec, sfx.context, mineNow.signal, onResult)
+  const shown = kind === 'end' ? c.sceneFor(game.log) : c.nextPreview()
+  if (!shown || mineNow.signal.aborted) return
+  music.duck(9_000)
+  const { rematch } = await c.playCinematic({ ...cineOpts(), scene: shown }, sfx.context, mineNow.signal, onResult)
   if (rematch) void newGame()
 }
 
@@ -191,7 +177,7 @@ let currentRenderer: RendererKind | undefined
 const sfx = new Sfx(RECIPES)
 const music = new Music()
 // The settings not saved elsewhere. Restored here, before anything reads them.
-for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead', 'entry', 'movie', 'celebrate', 'carved']) {
+for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead', 'entry']) {
   const el = $<HTMLInputElement | HTMLSelectElement>(id), key = `bc:set:${id}`
   const box = el instanceof HTMLInputElement
   const kept = localStorage.getItem(key)
@@ -210,13 +196,6 @@ $<HTMLInputElement>('sound').checked = saved.on ?? true
 $<HTMLInputElement>('vol').value = String(saved.vol ?? 70)
 $<HTMLInputElement>('music').checked = saved.music ?? true
 $<HTMLInputElement>('mvol').value = String(saved.mvol ?? 45)
-/** For a game with another device: how it will end, the same on both screens. */
-let agreed: (Finish & { seed: number }) | undefined
-function settleFinish(theirs: Parameters<typeof agree>[0]) {
-  let seen: string[] = []
-  try { seen = JSON.parse(localStorage.getItem('bc:finishers') ?? '[]') as string[] } catch { /* start over */ }
-  return agree(theirs, $<HTMLSelectElement>('celebrate').value as Celebrate, seen, localStorage.getItem('bc:regal') ?? '')
-}
 let session: PeerSession | undefined // the line to another device, while there is one
 // The master switch on the home screen: everything, just the sounds of play, or nothing.
 type Loudness = 'all' | 'moves' | 'off'
@@ -385,7 +364,7 @@ let startedAt = 0
 function connectDevice(invited?: string) {
   openLobby((link, host, remote) => {
     session?.close()
-    session = new PeerSession(link, host, settleFinish, ranked)
+    session = new PeerSession(link, host, ranked)
     session.onGame = (deal, transport) => {
       $<HTMLSelectElement>('mode').value = 'peer'
       void newGame({ deal, transport })
@@ -482,8 +461,6 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
     against = AI_RATINGS[adaptive ? rung : LEVEL_RUNG[depth] ?? 5]
     orientation = human
   }
-
-  agreed = peer?.deal.finish ? { ...peer.deal.finish, seed: peer.deal.seed } : undefined
   view.setOrientation(orientation)
   mine = orientation
   const you = `You \u00b7 ${loadRating().value}`
@@ -598,8 +575,6 @@ for (const [id, key] of [['tempo', 'bc:tempo'], ['depth', 'bc:level']] as const)
     else if (presenter) presenter.tempo = Number(el.value)
   })
 }
-$<HTMLInputElement>('shortend').checked = localStorage.getItem('bc:shortend') === 'on'
-$<HTMLInputElement>('shortend').addEventListener('change', (e) => localStorage.setItem('bc:shortend', (e.target as HTMLInputElement).checked ? 'on' : 'off'))
 $<HTMLInputElement>('alerts').checked = localStorage.getItem('bc:alerts') !== 'off'
 $<HTMLInputElement>('alerts').addEventListener('change', (e) => {
   const on = (e.target as HTMLInputElement).checked

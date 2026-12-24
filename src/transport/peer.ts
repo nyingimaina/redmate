@@ -6,12 +6,11 @@ import { parseControl } from '../core/clock'
 import { MoveQueue } from './queue'
 import type { LiveGame, Offer, Ranked } from '../rank/live'
 import type { Seat } from '../rank/record'
-import { catalogue, readCatalogue, readFinish, type Catalogue, type Finish } from '../cine/agree'
 
 /** Which phones play the game's sound when two are side by side. */
 export type Speakers = 'both' | 'host' | 'guest'
 
-export interface Deal { seed: number; color: Color; tc: string; finish?: Finish; ranked?: boolean }
+export interface Deal { seed: number; color: Color; tc: string; ranked?: boolean }
 /** How long the first deal waits to hear what the other device can show (older versions never say). */
 const WAIT = 1500
 
@@ -70,17 +69,15 @@ export class PeerSession {
   private game = 0
   private current?: PeerTransport
   private theirs: Color = 'b'
-  private theirShows?: Catalogue
   private held?: { tc: string; timer: ReturnType<typeof setTimeout> }
   private theirSeat?: Seat | null // undefined until they have said
   private dealing = 0
 
-  /** `choose` (used by the host) settles the ending from what the other device has. */
-  constructor(private link: Link, readonly host: boolean, private choose?: (theirs: Catalogue) => Finish, private ranked?: Ranked) {
+  constructor(private link: Link, readonly host: boolean, private ranked?: Ranked) {
     link.onText = (text) => this.receive(text)
     link.onClose = () => this.onLost?.()
-    // Whichever side is listening first, the catalogue gets across.
-    link.send(JSON.stringify(host ? { t: 'ask' } : { t: 'have', ...catalogue() }))
+    // Whichever side is listening first, the greeting gets across. Version 1.4 waits for 'have'.
+    link.send(JSON.stringify({ t: host ? 'ask' : 'have' }))
     if (!host) void this.sit()
   }
 
@@ -95,17 +92,16 @@ export class PeerSession {
     if (!this.host) return
     if (this.held) clearTimeout(this.held.timer)
     this.held = undefined
-    if ((this.choose && !this.theirShows) || (this.ranked && this.theirSeat === undefined)) {
-      this.held = { tc, timer: setTimeout(() => { this.theirShows ??= { finishers: [], regals: [] }; this.theirSeat ??= null; this.deal(tc) }, WAIT) }
+    if (this.ranked && this.theirSeat === undefined) {
+      this.held = { tc, timer: setTimeout(() => { this.theirSeat ??= null; this.deal(tc) }, WAIT) }
       return
     }
-    const finish = this.theirShows && this.choose?.(this.theirShows)
     const seed = (Math.random() * 2 ** 32) >>> 0
     const color: Color = Math.random() < 0.5 ? 'w' : 'b'
     const game = this.game + 1
     const go = (offer?: Offer, record?: LiveGame) => {
-      this.link.send(JSON.stringify({ t: 'deal', game, seed, hostColor: color, tc, finish, ranked: offer }))
-      this.begin(game, { seed, color, tc, finish, ranked: !!offer }, record)
+      this.link.send(JSON.stringify({ t: 'deal', game, seed, hostColor: color, tc, ranked: offer }))
+      this.begin(game, { seed, color, tc, ranked: !!offer }, record)
     }
     const mine = ++this.dealing
     if (!this.ranked || !this.theirSeat) return go()
@@ -144,7 +140,7 @@ export class PeerSession {
       if (this.host || !Number.isInteger(m.seed) || !Number.isInteger(m.game) || (m.hostColor !== 'w' && m.hostColor !== 'b')) return
       const color: Color = m.hostColor === 'w' ? 'b' : 'w'
       const answer = this.ranked && readOffer(m.ranked) ? this.ranked.answer(m.ranked, color) : undefined
-      this.begin(m.game, { seed: m.seed, color, tc: parseControl(m.tc) ? m.tc : '', finish: readFinish(m.finish), ranked: !!answer }, answer?.game)
+      this.begin(m.game, { seed: m.seed, color, tc: parseControl(m.tc) ? m.tc : '', ranked: !!answer }, answer?.game)
       void answer?.signature.then((sig) => { this.link.send(JSON.stringify({ t: 'signed', game: m.game, sig })); void this.sit() })
       return
     }
@@ -154,13 +150,7 @@ export class PeerSession {
       if (this.held) this.deal(this.held.tc)
       return
     }
-    if (m?.t === 'ask') { if (!this.host) { this.link.send(JSON.stringify({ t: 'have', ...catalogue() })); void this.sit() } return }
-    if (m?.t === 'have') {
-      if (!this.host) return
-      this.theirShows = readCatalogue(m)
-      if (this.held) this.deal(this.held.tc)
-      return
-    }
+    if (m?.t === 'ask') { if (!this.host) { this.link.send(JSON.stringify({ t: 'have' })); void this.sit() } return }
     if (m?.t === 'sound') {
       if (m.who !== 'both' && m.who !== 'host' && m.who !== 'guest') return
       this.speakers = m.who

@@ -24,7 +24,7 @@ function phone(name: string, on = true) {
 async function match(hostOn = true, guestOn = true) {
   const a = phone('Ann', hostOn), b = phone('Ben', guestOn)
   const [x, y] = linkPair()
-  const host = new PeerSession(x, true, undefined, a.ranked), guest = new PeerSession(y, false, undefined, b.ranked)
+  const host = new PeerSession(x, true, a.ranked), guest = new PeerSession(y, false, b.ranked)
   const sides: { t: Transport; color: string; ranked?: boolean }[] = []
   host.onGame = (d, t) => { sides[0] = { t, color: d.color, ranked: d.ranked } }
   guest.onGame = (d, t) => { sides[1] = { t, color: d.color, ranked: d.ranked } }
