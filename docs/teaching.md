@@ -52,7 +52,8 @@ Your own mistakes are too few at first. The
 27 December 2026), with a rating and themes for each puzzle.
 
 - A script picks a few thousand well-liked puzzles per skill and level, and they ship with the app.
-  Measured: 2,164 puzzles, 211 KB (78 KB compressed). `scripts/buildpuzzles.ts` rebuilds them.
+  Measured: 2,113 puzzles, about 200 KB. `scripts/buildpuzzles.ts` rebuilds them; then run
+  `scripts/checkpuzzles.ts`, which drops any answer the engine does not bear out.
 - In that format the first listed move is the opponent's; the player solves from the next one.
 - Themes are tagged automatically, so check samples of each skill by hand. Stage 5 and parts of stage 1
   need hand-made positions.

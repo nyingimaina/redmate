@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import { escapeCheck, noStalemate, safeCapture, saveAttacked } from '../src/learn/makers'
 import { pickRow } from '../src/learn/picker'
-import type { Puzzle, Row } from '../src/learn/puzzles'
+import { toRow, type Puzzle } from '../src/learn/puzzles'
 
 const PER_BAND = 40 // per skill, per 200 rating points
 const HAND = 80 // per home-made skill
@@ -46,7 +46,7 @@ async function main() {
   const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647)
   const made = [safeCapture(HAND, rnd), saveAttacked(HAND, rnd), escapeCheck(HAND, rnd), noStalemate(HAND, rnd)].flat()
   const all = [...bands.values()].flat().concat(made)
-  const out: Row[] = all.map((p) => [p.id, p.skill, p.rating, p.fen, p.line.join(' ')])
+  const out = all.map(toRow)
   writeFileSync('public/puzzles.json', JSON.stringify(out))
   const count = new Map<string, number>()
   for (const p of all) count.set(p.skill, (count.get(p.skill) ?? 0) + 1)

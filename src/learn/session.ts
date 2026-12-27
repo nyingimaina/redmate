@@ -7,7 +7,7 @@ import { hint } from './hints'
 import { placementSet } from './placement'
 import { openPractice, type PracticeDeps } from './practice'
 import type { Progress } from './progress'
-import { drillsFor, type Puzzle } from './puzzles'
+import { drillsFor, promptFor, type Puzzle } from './puzzles'
 import type { Card } from './schedule'
 import { levelOf, lessonFor, SKILLS, stateOf, type Skill } from './skills'
 
@@ -177,7 +177,7 @@ export function openSession(deps: SessionDeps) {
       button(detail, 'Next', () => done(false), 'primary')
     }
 
-    void ask(`${side === 'w' ? 'White' : 'Black'} to move.`)
+    void ask(promptFor(p, side === 'w' ? 'White' : 'Black'))
   }
 
   function placement(pool: Puzzle[]) {

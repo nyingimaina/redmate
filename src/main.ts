@@ -9,7 +9,7 @@ import { fensOf } from './review/position'
 import { createDeck, deviceCards, withDeck } from './learn/deck'
 import { coachPresenter } from './learn/coach'
 import { blundersPerGame, createProgress, trackedDeck } from './learn/progress'
-import { parsePack, type Puzzle } from './learn/puzzles'
+import { parsePool, type Puzzle } from './learn/puzzles'
 import { openSession } from './learn/session'
 import { attachPractice } from './learn/attach'
 import { attachHintLadder } from './learn/ladder'
@@ -185,7 +185,7 @@ window.addEventListener('keydown', (e) => {
 const progress = createProgress(localStorage)
 const deck = trackedDeck(createDeck(deviceCards), progress)
 let pack: Promise<Puzzle[]> | undefined
-const loadPuzzles = () => (pack ??= fetch(`${import.meta.env.BASE_URL}puzzles.json`).then(async (r) => parsePack(await r.text()))
+const loadPuzzles = () => (pack ??= fetch(`${import.meta.env.BASE_URL}puzzles.json`).then(async (r) => parsePool(await r.text()))
   .catch((e) => { console.warn('puzzles not loaded', e); pack = undefined; return [] }))
 const kept = withDeck(createStore(deviceBackend), deck) // reviewing a game feeds the practice deck
 const reviewing = createReviewController({
