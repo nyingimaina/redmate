@@ -2,7 +2,7 @@
 
 **Goal:** Redmate makes its players measurably better, and practising is something they want to do.
 **Player:** knows how the pieces move; anywhere from first games up to a solid club player.
-Step A is built; the rest is not. It builds on the game review ([review.md](review.md)).
+Step A is built and released in 1.6; the rest is not. It builds on the game review ([review.md](review.md)).
 
 ## Principles
 

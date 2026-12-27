@@ -2,7 +2,7 @@
 
 After a game, grade each of your moves, explain the turning points and let you try them again.
 Lozza is the default engine. Steps 1 to 3 are built (the game just finished can be reviewed, with
-explanations for seven common mistakes). Nothing is released.
+explanations for seven common mistakes). Released in 1.6.
 
 ## What the player gets
 
