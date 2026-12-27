@@ -85,5 +85,15 @@ finish(review)
 await tick()
 ok(!root(), 'a late answer does not reopen it')
 
+const why = { kind: 'hanging' as const, what: 'Your queen on h5 could be taken.' }
+const taught: Review = { ...review, moves: review.moves.map((m) => (m.ply === 3 ? { ...m, why } : m)) }
+openReview({ ...deps(), analyse: async () => taught })
+await tick()
+ok(/Habits to work on/.test(text()) && /Pieces left hanging/.test(text()), 'the summary names the kind of mistake')
+document.querySelector<HTMLButtonElement>('.review [data-ply="3"]')!.click()
+ok(!/could be taken/.test(text()), 'the explanation does not give the game away before you try')
+await press(/Show answer/)
+ok(/could be taken/.test(text()) && /Before you let go/.test(text()), 'then says what happened and how to avoid it')
+
 if (failed) process.exit(1)
 console.log('SCREEN TESTS PASSED')

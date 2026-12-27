@@ -3,6 +3,8 @@ import { Chess } from 'chess.js'
 import type { BoardState, Color, LegalMove, PieceType, Presenter } from '../core/types'
 import type { Past } from '../presenters/types'
 import type { Review, ReviewedGame } from './analyse'
+import type { ExplainedMove } from './explained'
+import { LESSONS, type Explanation } from './explain'
 import { applyMove, fensOf, split } from './position'
 import { buildView, SYMBOL, type MoveView } from './view'
 
@@ -45,6 +47,16 @@ export function openReview(deps: ReviewDeps) {
   let closed = false
   let borrowed = false // a retry put another position on the board
   let visit = 0 // anything still waiting from an earlier view is ignored
+  const whys = new Map<number, Explanation>()
+
+  const teach = (ply: number) => {
+    const found = whys.get(ply)
+    if (!found) return
+    const lesson = LESSONS[found.kind]
+    make('p', 'review-what', detail, found.what)
+    make('p', '', detail, lesson.why)
+    make('p', 'review-habit', detail, lesson.habit)
+  }
 
   const root = make('section', 'review', deps.parent)
   root.setAttribute('aria-label', 'Game review')
@@ -77,7 +89,7 @@ export function openReview(deps: ReviewDeps) {
     if (m.better.length) {
       button(detail, 'Find a better move', () => void retry(m), 'primary')
       button(detail, 'Show answer', () => answer(m))
-    }
+    } else teach(m.ply) // nothing to try, so nothing to give away
   }
 
   async function retry(m: MoveView) {
@@ -112,6 +124,7 @@ export function openReview(deps: ReviewDeps) {
     if (lead) make('h3', '', detail, lead)
     make('p', '', detail, `Better than ${m.san}: ${m.better.map((b) => b.san).join(' or ')}`)
     button(detail, `What happens after ${m.san}`, () => playOut(m), 'primary')
+    teach(m.ply)
   }
 
   /** The move made, then the engine's answer to it, one tap at a time. */
@@ -142,6 +155,9 @@ export function openReview(deps: ReviewDeps) {
     body.textContent = ''
     make('p', 'review-praise', body, view.praise)
     make('p', 'review-counts', body, view.counts.map((c) => `${c.n} ${c.mark}`).join(' \u00b7 '))
+    for (const m of review.moves as ExplainedMove[]) if (m.why) whys.set(m.ply, m.why)
+    const habits = new Set(view.moves.flatMap((m) => (m.mine && whys.has(m.ply) ? [LESSONS[whys.get(m.ply)!.kind].title] : [])))
+    if (habits.size) make('p', 'review-habits', body, `Habits to work on: ${[...habits].join(', ')}`)
     const turning = view.moves.filter((m) => m.turning)
     if (turning.length) {
       make('h3', '', body, 'Turning points')

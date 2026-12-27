@@ -1,6 +1,6 @@
 // Joins the app to the review: saves a finished game, shows the button, opens and puts away the panel.
 import type { BoardState, Color, GameEvent } from '../core/types'
-import { analyse } from './analyse'
+import { analyseAndExplain as analyse } from './explained'
 import { isGoodEnough } from './attempt'
 import type { Engine } from './engine'
 import { fromLog, type GameRecord } from './record'

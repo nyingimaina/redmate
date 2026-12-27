@@ -1,8 +1,8 @@
 # Game review and coaching (plan)
 
 After a game, grade each of your moves, explain the turning points and let you try them again.
-Lozza is the default engine. Steps 1 and 2 are built (the game just finished can be reviewed); the
-explanations of step 3 are not, and nothing is released.
+Lozza is the default engine. Steps 1 to 3 are built (the game just finished can be reviewed, with
+explanations for seven common mistakes). Nothing is released.
 
 ## What the player gets
 

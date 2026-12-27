@@ -351,3 +351,8 @@ body.reviewing-game .bc-wrap { container-type: inline-size; }
 body.reviewing-game .bc-piece { font-size: 9.5cqw; }
 body.reviewing-game button.step { display: none; }
 @media (max-width: 899px) { body.reviewing-game #bar { display: none; } }
+.review .review-what { font-weight: 700; }
+.review .review-habit { border-left: 3px solid var(--accent); padding-left: 8px; }
+.review-detail { max-height: 78%; overflow: auto; flex: none; }
+.review-detail:not(:empty) { row-gap: 4px; }
+.review-detail p { margin: 0; line-height: 1.3; }
