@@ -4,6 +4,8 @@ import { applyTheme, BOARDS, STYLES, type Board, type Mode, type StyleId } from 
 import { dress, sheet, stacked } from './ui/sheet'
 import { createReviewController } from './review/controller'
 import { createLozza } from './review/lozza'
+import { createBackgroundReview } from './review/background'
+import { openMovesFromStatus } from './ui/movesfromstatus'
 import { createStore, deviceBackend } from './review/store'
 import { fensOf } from './review/position'
 import { createDeck, deviceCards, withDeck } from './learn/deck'
@@ -188,9 +190,19 @@ let pack: Promise<Puzzle[]> | undefined
 const loadPuzzles = () => (pack ??= fetch(`${import.meta.env.BASE_URL}puzzles.json`).then(async (r) => parsePool(await r.text()))
   .catch((e) => { console.warn('puzzles not loaded', e); pack = undefined; return [] }))
 const kept = withDeck(createStore(deviceBackend), deck) // reviewing a game feeds the practice deck
+// Every finished game is analysed straight away, so the review is ready, or on its way, when asked for.
+const background = createBackgroundReview({
+  engine: createLozza, nodes: 50_000,
+  onBusy: (busy) => {
+    const button = $('reviewbtn')
+    button.toggleAttribute('data-busy', busy)
+    button.querySelector('span')!.textContent = busy ? 'Reviewing' : 'Review'
+  },
+})
+openMovesFromStatus($('boardbox'), $('movesbtn'))
 const reviewing = createReviewController({
-  button: $<HTMLButtonElement>('reviewbtn'), parent: document.body, store: kept,
-  engine: createLozza,
+  button: $<HTMLButtonElement>('reviewbtn'), parent: document.body, store: background.store(kept),
+  engine: background.engine,
   // The renderer's own pickMove, not the timed one: a retry says nothing about how fast you play.
   board: () => ({
     review: (past) => presenter?.review(past),

@@ -359,3 +359,14 @@ body.reviewing-game button.step { display: none; }
 .review[hidden] { display: none; }
 .review button.learn-skill { display: block; width: 100%; margin: 4px 0; text-align: left; }
 .learn .review-body > button { margin: 4px 6px 4px 0; }
+
+/* One slot for Resign and Review: there is nothing left to resign once a game is over. */
+#dock #resign:disabled { display: none; }
+#dock #reviewbtn[data-busy] svg { animation: bc-busy 1.2s ease-in-out infinite; }
+@keyframes bc-busy { 50% { opacity: .3; } }
+/* On a phone the move list opens from the line under the board. */
+@media (max-width: 767px) {
+  #dock #movesbtn { display: none; }
+  .bc-status { cursor: pointer; }
+  .bc-status::after { content: ' \2261'; opacity: .6; }
+}
