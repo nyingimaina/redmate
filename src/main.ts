@@ -5,6 +5,10 @@ import { dress, sheet, stacked } from './ui/sheet'
 import { createReviewController } from './review/controller'
 import { createLozza } from './review/lozza'
 import { createStore, deviceBackend } from './review/store'
+import { fensOf } from './review/position'
+import { createDeck, deviceCards, withDeck } from './learn/deck'
+import { attachPractice } from './learn/attach'
+import { attachHintLadder } from './learn/ladder'
 import { AI_RATINGS, games, LEVEL_RUNG, NEW_RATING, provisional, rate, type Rating } from './core/rating'
 import { mountShell } from './ui/shell'
 import { Strips } from './ui/strips'
@@ -174,8 +178,10 @@ window.addEventListener('keydown', (e) => {
 })
 
 // ---- game review: offered only once a game is over ----
-const review = createReviewController({
-  button: $<HTMLButtonElement>('reviewbtn'), parent: document.body, store: createStore(deviceBackend),
+const deck = createDeck(deviceCards)
+const kept = withDeck(createStore(deviceBackend), deck) // reviewing a game feeds the practice deck
+const reviewing = createReviewController({
+  button: $<HTMLButtonElement>('reviewbtn'), parent: document.body, store: kept,
   engine: createLozza,
   // The renderer's own pickMove, not the timed one: a retry says nothing about how fast you play.
   board: () => ({
@@ -192,6 +198,47 @@ const review = createReviewController({
     $('live').hidden = true
   },
   onClose: () => { document.body.classList.remove('reviewing-game'); stepButtons() },
+})
+
+// ---- practice: the deck of your own mistakes, on the same board ----
+const practice = attachPractice({
+  button: $<HTMLButtonElement>('practicebtn'), parent: document.body, deck, engine: createLozza,
+  board: {
+    review: (past) => presenter?.review(past),
+    setPosition: (b) => presenter?.setPosition(b),
+    pick: (legal, turn, fen) => (Object.getPrototypeOf(presenter) as StyledPresenter).pickMove.call(presenter, legal, turn, fen),
+    orient: (side) => presenter?.setOrientation(side),
+  },
+  game: {
+    over: () => game?.log.at(-1)?.kind === 'gameover',
+    started: () => !!game?.log.length,
+    withFriend: () => $<HTMLSelectElement>('mode').value === 'peer',
+    stop: () => { game?.stop(); presenter?.skip(); alerts.calm() },
+    restart: () => void newGame(),
+    restore: () => {
+      presenter?.setOrientation(mine)
+      const end = game?.log.at(-1)
+      if (end) presenter?.setPosition(end.boardAfter)
+    },
+  },
+  confirm: async () => (await sheet('Leave this game to practise?', [{ value: 'yes', label: 'Practise', note: 'This game ends here', tone: 'danger' }, { value: 'no', label: 'Keep playing' }])) === 'yes',
+  tell: (message) => net(message),
+  onBack: stacked,
+  onOpen: () => {
+    scene?.abort()
+    at = undefined
+    document.body.classList.add('reviewing-game')
+    $<HTMLButtonElement>('prev').disabled = $<HTMLButtonElement>('next').disabled = true
+    $('live').hidden = true
+  },
+  onClose: () => { document.body.classList.remove('reviewing-game'); stepButtons() },
+})
+// A new game, however it starts, puts both panels away.
+const review = { gameOver: reviewing.gameOver, reset: () => { practice.abandon(); reviewing.reset() } }
+attachHintLadder(document.body, (ply) => {
+  const record = kept.reviewed()
+  const good = record?.review?.moves[ply - 1]?.better[0]?.pv[0]
+  return record && good ? { fen: fensOf(record)[ply - 1]!, good } : undefined
 })
 
 // ---- renderer: swappable at runtime. Pixi is lazy-loaded so DOM-only players never download it. ----
