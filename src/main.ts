@@ -7,6 +7,10 @@ import { createLozza } from './review/lozza'
 import { createStore, deviceBackend } from './review/store'
 import { fensOf } from './review/position'
 import { createDeck, deviceCards, withDeck } from './learn/deck'
+import { coachPresenter } from './learn/coach'
+import { blundersPerGame, createProgress, trackedDeck } from './learn/progress'
+import { parsePack, type Puzzle } from './learn/puzzles'
+import { openSession } from './learn/session'
 import { attachPractice } from './learn/attach'
 import { attachHintLadder } from './learn/ladder'
 import { AI_RATINGS, games, LEVEL_RUNG, NEW_RATING, provisional, rate, type Rating } from './core/rating'
@@ -178,7 +182,11 @@ window.addEventListener('keydown', (e) => {
 })
 
 // ---- game review: offered only once a game is over ----
-const deck = createDeck(deviceCards)
+const progress = createProgress(localStorage)
+const deck = trackedDeck(createDeck(deviceCards), progress)
+let pack: Promise<Puzzle[]> | undefined
+const loadPuzzles = () => (pack ??= fetch(`${import.meta.env.BASE_URL}puzzles.json`).then(async (r) => parsePack(await r.text()))
+  .catch((e) => { console.warn('puzzles not loaded', e); pack = undefined; return [] }))
 const kept = withDeck(createStore(deviceBackend), deck) // reviewing a game feeds the practice deck
 const reviewing = createReviewController({
   button: $<HTMLButtonElement>('reviewbtn'), parent: document.body, store: kept,
@@ -203,6 +211,12 @@ const reviewing = createReviewController({
 // ---- practice: the deck of your own mistakes, on the same board ----
 const practice = attachPractice({
   button: $<HTMLButtonElement>('practicebtn'), parent: document.body, deck, engine: createLozza,
+  open: (d) => openSession({
+    ...d, progress, puzzles: loadPuzzles,
+    measure: async () => blundersPerGame(await kept.list()),
+    latest: async () => (await deck.all()).sort((a, b) => b.added - a.added)[0],
+    playOut: (fen) => void playOut(fen),
+  }),
   board: {
     review: (past) => presenter?.review(past),
     setPosition: (b) => presenter?.setPosition(b),
@@ -234,7 +248,63 @@ const practice = attachPractice({
   onClose: () => { document.body.classList.remove('reviewing-game'); stepButtons() },
 })
 // A new game, however it starts, puts both panels away.
-const review = { gameOver: reviewing.gameOver, reset: () => { practice.abandon(); reviewing.reset() } }
+// A game played out from a position has no standard start, so it is not offered for review.
+let playingOut = false
+const review = {
+  gameOver: (done: Parameters<typeof reviewing.gameOver>[0]) => { if (!playingOut) reviewing.gameOver(done) },
+  reset: () => { playingOut = false; practice.abandon(); reviewing.reset() },
+}
+
+/** The coach sits between the player and the board, against the computer only, and the game stops counting. */
+function coached(view: StyledPresenter, mode: string): StyledPresenter {
+  const box = $<HTMLInputElement>('coach')
+  if (!box.checked || (mode !== 'ai-w' && mode !== 'ai-b')) return view
+  rated = false
+  against = undefined
+  net('Coach on: this game does not count for your rating')
+  const ticket = starting
+  return coachPresenter(view, {
+    enabled: () => box.checked,
+    async ask(found) {
+      const answer = await sheet(found === 'mate' ? 'Can they mate you now?' : 'What can they capture now?',
+        [{ value: 'back', label: 'Take it back' }, { value: 'keep', label: 'Play it anyway' }])
+      return ticket === starting && answer !== 'keep'
+    },
+  })
+}
+
+/** Carry on from a position out of your own games, against the computer, for practice. */
+async function playOut(fen: string) {
+  const ticket = ++starting
+  review.reset()
+  game?.stop()
+  presenter?.skip()
+  scene?.abort()
+  await new Promise((r) => setTimeout(r, 60))
+  if (ticket !== starting || !presenter) return
+  playingOut = true
+  const view = presenter
+  const side = new Chess(fen).turn() as Color
+  const depth = Number($<HTMLSelectElement>('depth').value) || 2
+  $('moves').innerHTML = ''
+  view.clearDecals()
+  $<HTMLButtonElement>('resign').disabled = false
+  alerts.calm()
+  rated = false
+  against = undefined
+  ratingLine = undefined
+  view.setOrientation(side)
+  mine = side
+  strips.reset(side, side === 'w' ? { w: 'You', b: 'AI' } : { w: 'AI', b: 'You' })
+  net('Play it out: turn this position into a result')
+  game = new Game({
+    seats: { w: side === 'w' ? 'local' : 'remote', b: side === 'b' ? 'local' : 'remote' },
+    presenter: view, startFen: fen, transport: new AITransport(depth, 0, engine, humanPace(Math.random, () => undefined, () => tempo.typical())),
+  })
+  at = undefined
+  stepButtons()
+  void game.run().catch((e) => console.error(e))
+}
 attachHintLadder(document.body, (ply) => {
   const record = kept.reviewed()
   const good = record?.review?.moves[ply - 1]?.better[0]?.pv[0]
@@ -250,7 +320,7 @@ let currentRenderer: RendererKind | undefined
 const sfx = new Sfx(RECIPES)
 const music = new Music()
 // The settings not saved elsewhere. Restored here, before anything reads them.
-for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead', 'entry', 'livefinish']) {
+for (const id of ['mode', 'renderer', 'gore', 'pack', 'skipall', 'cine', 'scenery', 'ahead', 'entry', 'livefinish', 'coach']) {
   const el = $<HTMLInputElement | HTMLSelectElement>(id), key = `bc:set:${id}`
   const box = el instanceof HTMLInputElement
   const kept = localStorage.getItem(key)
@@ -554,7 +624,7 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
   music.start() // fresh, quiet, undecided opening; it builds with the game
   const control = parseControl(tc)
   if (control) clock = new ChessClock(control)
-  game = new Game({ seats, presenter: view, transport, seed, history, clock, peer: !!peer })
+  game = new Game({ seats, presenter: coached(view, mode), transport, seed, history, clock, peer: !!peer })
   startedAt = performance.now()
   setTimeout(warmCine, 2000)
   for (const ev of game.log) if (ev.kind === 'ply') { addMove(ev.san, !!ev.captured); strips.ply(ev) }

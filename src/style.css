@@ -356,3 +356,6 @@ body.reviewing-game button.step { display: none; }
 .review-detail { max-height: 78%; overflow: auto; flex: none; }
 .review-detail:not(:empty) { row-gap: 4px; }
 .review-detail p { margin: 0; line-height: 1.3; }
+.review[hidden] { display: none; }
+.review button.learn-skill { display: block; width: 100%; margin: 4px 0; text-align: left; }
+.learn .review-body > button { margin: 4px 6px 4px 0; }

@@ -2,7 +2,7 @@
 import { isGoodEnough } from '../review/attempt'
 import type { Engine } from '../review/engine'
 import type { Deck } from './deck'
-import { openPractice, type PracticeBoard } from './practice'
+import { openPractice, type PracticeBoard, type PracticeDeps } from './practice'
 import { dueCards, nextDue } from './schedule'
 
 const NODES = 50_000
@@ -29,6 +29,8 @@ export interface AttachDeps {
   onClose(): void
   onBack(dismiss: () => void): () => void
   now?(): number
+  /** What to open over the board; the due cards alone by default. */
+  open?(deps: PracticeDeps): { close(): void }
 }
 
 export function attachPractice(deps: AttachDeps) {
@@ -49,7 +51,7 @@ export function attachPractice(deps: AttachDeps) {
     let release = () => {}
     deps.onOpen()
     abandoned = false
-    panel = openPractice({
+    panel = (deps.open ?? openPractice)({
       parent: deps.parent, board: deps.board, now,
       cards: dueCards(all, now()), total: all.length, next: nextDue(all),
       isGood: async (card, uci) => card.good.includes(uci) || isGoodEnough(engine, { startFen: card.fen, moves: [card.played] }, 1, uci, NODES),
