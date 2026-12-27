@@ -370,3 +370,10 @@ body.reviewing-game button.step { display: none; }
   .bc-status { cursor: pointer; }
   .bc-status::after { content: ' \2261'; opacity: .6; }
 }
+.story-picture { float: right; width: 104px; margin: 4px 0 6px 10px; }
+.story-picture img { width: 100%; border-radius: 10px; display: block; }
+.story-picture figcaption { font-size: 11px; color: var(--muted); }
+.story-controls { display: flex; gap: 8px; }
+.story-moves { font-family: ui-monospace, monospace; }
+/* The move buttons stay in reach while the story is read. */
+.story-controls { position: sticky; bottom: 0; background: var(--surface); padding: 4px 0; }

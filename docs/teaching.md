@@ -86,6 +86,12 @@ due cards, and skills solid. The player sees the same numbers.
 Tests come first at each step. The scheduler and skill states are pure functions with a clock passed in.
 New code goes under `src/learn/`.
 
+## Stories
+
+Learn has a shelf of stories behind openings, famous games and endings (`src/learn/stories.ts`): a tale
+with its sources, the moves one tap at a time, then one idea. A three-story pilot; no telemetry, so
+whether they are read is learnt by watching players and asking them.
+
 ## Risks and open points
 
 | Point | Response |

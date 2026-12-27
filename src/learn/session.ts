@@ -3,6 +3,8 @@ import { Chess } from 'chess.js'
 import { boardOf } from '../core/game'
 import type { Color, PieceType } from '../core/types'
 import { sanOf, split } from '../review/position'
+import { showExample } from './examples'
+import { showShelf } from './stories'
 import { hint } from './hints'
 import { placementSet } from './placement'
 import { openPractice, type PracticeDeps } from './practice'
@@ -81,6 +83,7 @@ export function openSession(deps: SessionDeps) {
     if (latest) button(detail, 'Play it out: your last mistake', () => { const { fen } = latest; close(); deps.playOut(fen) })
     if (!deps.total) say('Review a finished game and your clear mistakes come back here to practise.')
 
+    button(detail, 'Stories behind the moves', () => { clear(); showShelf({ board, into: detail, back: () => void home(), playOut: (fen) => { close(); deps.playOut(fen) } }) })
     say('Where you stand', 'h3')
     const rate = progress.cardRate()
     if (blunders !== undefined) say(`Pieces given away per game: ${Math.round(blunders * 10) / 10}`)
@@ -213,6 +216,7 @@ export function openSession(deps: SessionDeps) {
     clear()
     say(skill.title, 'h3')
     say(skill.why)
+    showExample(skill.id, board, detail)
     say(skill.question, 'p', 'review-habit')
     button(detail, 'Try it', next, 'primary')
   }
