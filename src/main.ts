@@ -1,7 +1,10 @@
 import './style.css'
 import { advantage } from './core/advantage'
 import { applyTheme, BOARDS, STYLES, type Board, type Mode, type StyleId } from './ui/theme'
-import { dress, sheet } from './ui/sheet'
+import { dress, sheet, stacked } from './ui/sheet'
+import { createReviewController } from './review/controller'
+import { createLozza } from './review/lozza'
+import { createStore, deviceBackend } from './review/store'
 import { AI_RATINGS, games, LEVEL_RUNG, NEW_RATING, provisional, rate, type Rating } from './core/rating'
 import { mountShell } from './ui/shell'
 import { Strips } from './ui/strips'
@@ -170,6 +173,27 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowRight') $('next').click()
 })
 
+// ---- game review: offered only once a game is over ----
+const review = createReviewController({
+  button: $<HTMLButtonElement>('reviewbtn'), parent: document.body, store: createStore(deviceBackend),
+  engine: createLozza,
+  // The renderer's own pickMove, not the timed one: a retry says nothing about how fast you play.
+  board: () => ({
+    review: (past) => presenter?.review(past),
+    setPosition: (b) => presenter?.setPosition(b),
+    pick: (legal, turn, fen) => (Object.getPrototypeOf(presenter) as StyledPresenter).pickMove.call(presenter, legal, turn, fen),
+  }),
+  onBack: stacked,
+  onOpen: () => {
+    scene?.abort()
+    at = undefined
+    document.body.classList.add('reviewing-game')
+    $<HTMLButtonElement>('prev').disabled = $<HTMLButtonElement>('next').disabled = true
+    $('live').hidden = true
+  },
+  onClose: () => { document.body.classList.remove('reviewing-game'); stepButtons() },
+})
+
 // ---- renderer: swappable at runtime. Pixi is lazy-loaded so DOM-only players never download it. ----
 type RendererKind = 'dom' | 'pixi' | 'rig'
 let presenter: StyledPresenter | undefined
@@ -301,6 +325,13 @@ function applySettings(p: StyledPresenter) {
       stepButtons()
       showBalance(res)
       strips.over(res)
+      const mode = $<HTMLSelectElement>('mode').value
+      review.gameOver({
+        log: game!.log,
+        start: boardOf(new Chess(), new Map(Object.entries(game!.roster.bySquare))),
+        sides: mode === 'hot' ? ['w', 'b'] : [mine],
+        opponent: mode === 'hot' ? 'Hot-seat' : mode === 'peer' ? 'Friend' : 'AI',
+      })
       alerts.calm()
       if (against !== undefined) {
         const next = rate(loadRating(), against, res === 'draw' ? 0.5 : res === mine ? 1 : 0)
@@ -415,6 +446,7 @@ async function newGame(peer?: { deal: Deal; transport: Transport }) {
     return
   }
   const ticket = ++starting
+  review.reset()
   game?.stop()
   presenter?.skip()
   scene?.abort()

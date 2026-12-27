@@ -110,3 +110,12 @@ export function dress(select: HTMLSelectElement) {
   watch(select, refresh)
   refresh()
 }
+
+/** Put something other than a sheet in line for Back and Escape; returns the way out of the line. */
+export function stacked(dismiss: () => void) {
+  open.push(dismiss)
+  return () => {
+    const at = open.indexOf(dismiss)
+    if (at >= 0) open.splice(at, 1)
+  }
+}

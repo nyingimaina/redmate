@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "tsx src/core/selftest.ts && tsx src/core/rostertest.ts && tsx src/transport/peertest.ts && tsx src/rig/rigtest.ts && tsx src/audio/audiotest.ts && tsx src/audio/moodtest.ts && tsx src/core/materialtest.ts && tsx src/cine/scripttest.ts && tsx src/core/clocktest.ts && tsx src/transport/adapttest.ts && tsx src/audio/threattest.ts && tsx src/core/checktest.ts && tsx src/core/ratingtest.ts && tsx src/core/advantagetest.ts && tsx src/net/wordstest.ts && tsx src/ui/versiontest.ts && tsx src/rank/ranktest.ts && tsx src/rank/livetest.ts && tsx src/review/reviewtest.ts && tsx src/review/enginetest.ts"
+    "test": "tsx src/core/selftest.ts && tsx src/core/rostertest.ts && tsx src/transport/peertest.ts && tsx src/rig/rigtest.ts && tsx src/audio/audiotest.ts && tsx src/audio/moodtest.ts && tsx src/core/materialtest.ts && tsx src/cine/scripttest.ts && tsx src/core/clocktest.ts && tsx src/transport/adapttest.ts && tsx src/audio/threattest.ts && tsx src/core/checktest.ts && tsx src/core/ratingtest.ts && tsx src/core/advantagetest.ts && tsx src/net/wordstest.ts && tsx src/ui/versiontest.ts && tsx src/rank/ranktest.ts && tsx src/rank/livetest.ts && tsx src/review/reviewtest.ts && tsx src/review/enginetest.ts && tsx src/review/viewtest.ts && tsx src/review/screentest.ts && tsx src/review/controllertest.ts"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",
@@ -25,11 +25,13 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^7.6.11",
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.188.0",
     "jpeg-js": "^0.4.4",
+    "jsdom": "^24.1.3",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vite": "^8.4.5"

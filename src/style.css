@@ -317,3 +317,37 @@ html .cine .cine-panel dl div { padding-block: 1px; }
 .lobby .ranked input { width: 20px; height: 20px; flex: none; }
 .ranked-note { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1500; padding: 8px 14px; border-radius: 999px; background: var(--surface); color: var(--text); border: 1px solid var(--line); font-size: 13px; white-space: nowrap; }
 
+
+/* ---- game review: a panel under the board (beside it when wide); the frame makes room ---- */
+#dock { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 1fr; }
+#dock button[hidden] { display: none; }
+.review { position: fixed; left: 0; right: 0; bottom: 0; height: 42dvh; z-index: 900; display: flex; flex-direction: column; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: var(--surface); color: var(--text); border-top: 1px solid var(--line); border-radius: 18px 18px 0 0; }
+body.reviewing-game .bc-frame { box-sizing: border-box; padding-bottom: 42dvh; }
+body.reviewing-game #dock { display: none; }
+.review header { display: flex; align-items: center; justify-content: space-between; }
+.review h2 { margin: 0; font-size: 17px; }
+.review h3 { margin: 6px 0 4px; font-size: 14px; }
+.review p { margin: 4px 0; font-size: 14px; }
+.review button { min-height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--raised); color: var(--text); font-size: 14px; }
+.review button.primary { background: var(--accent-fill); border-color: var(--accent); color: #fff4ea; }
+.review-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.review-detail:empty { display: none; }
+.review-detail h3, .review-detail p { flex-basis: 100%; }
+.review-body { overflow: auto; min-height: 0; flex: 1; }
+.review-turning, .review-moves { display: flex; flex-wrap: wrap; gap: 6px; }
+.review-moves button { opacity: .65; }
+.review-moves button.mine { opacity: 1; }
+.review button.on { outline: 2px solid var(--accent); }
+.review [data-mark='positive'] { border-color: #3f9b57; }
+.review [data-mark='inaccuracy'] { border-color: #c9a227; }
+.review [data-mark='mistake'] { border-color: #d9772b; }
+.review [data-mark='blunder'] { border-color: #d63a3a; }
+@media (min-width: 900px) {
+  .review { left: auto; top: 0; width: 340px; height: auto; border-radius: 0; border-left: 1px solid var(--line); border-top: 0; }
+  body.reviewing-game .bc-frame { padding-bottom: 0; padding-right: 340px; }
+}
+/* The board is smaller while reviewing: size the glyphs by the board, not the screen. */
+body.reviewing-game .bc-wrap { container-type: inline-size; }
+body.reviewing-game .bc-piece { font-size: 9.5cqw; }
+body.reviewing-game button.step { display: none; }
+@media (max-width: 899px) { body.reviewing-game #bar { display: none; } }
