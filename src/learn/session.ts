@@ -3,6 +3,7 @@ import { Chess } from 'chess.js'
 import { boardOf } from '../core/game'
 import type { Color, PieceType } from '../core/types'
 import { sanOf, split } from '../review/position'
+import { openBook } from './book'
 import { showExample } from './examples'
 import { showShelf } from './stories'
 import { hint } from './hints'
@@ -74,6 +75,7 @@ export function openSession(deps: SessionDeps) {
       button(detail, 'Find your level', () => placement(pool), 'primary')
       button(detail, 'Start from the beginning', () => { progress.place([]); void home() })
     }
+    button(detail, 'The book: first moves to club player', () => { clear(); openBook({ board, into: detail, progress, pool, back: () => void home(), playOut: (fen) => { close(); deps.playOut(fen) } }) }, 'primary')
     if (deps.cards.length) button(detail, `Your mistakes: ${deps.cards.length} due`, () => mistakes(), 'primary')
     // Only a skill there are puzzles for can be taught.
     const stocked = new Set(pool.map((p) => p.skill))

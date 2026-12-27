@@ -377,3 +377,6 @@ body.reviewing-game button.step { display: none; }
 .story-moves { font-family: ui-monospace, monospace; }
 /* The move buttons stay in reach while the story is read. */
 .story-controls { position: sticky; bottom: 0; background: var(--surface); padding: 4px 0; }
+/* Words get the whole screen on a phone; a board page gives it back. */
+@media (max-width: 899px) { .review.learn.reading { height: 100dvh; border-radius: 0; z-index: 950; } .learn.reading p { font-size: 16px; line-height: 1.55; } }
+.learn .review-body .learn-skill { box-sizing: border-box; margin-right: 0; }

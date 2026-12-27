@@ -92,6 +92,12 @@ Learn has a shelf of stories behind openings, famous games and endings (`src/lea
 with its sources, the moves one tap at a time, then one idea. A three-story pilot; no telemetry, so
 whether they are read is learnt by watching players and asking them.
 
+## The book
+
+Six chapters from first moves to club player (`src/learn/chapters.ts`, read by `book.ts`): words, boards
+that make the reader move, puzzles, and a challenge against the computer. Boards are checked by rule in
+`booktest.ts` and against the engine by `scripts/checkbook.ts`; rerun both after changing a position.
+
 ## Risks and open points
 
 | Point | Response |
